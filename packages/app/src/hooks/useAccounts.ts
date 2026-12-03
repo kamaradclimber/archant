@@ -58,7 +58,7 @@ export function useRemoveDefaultAccount() {
 	});
 }
 
-/** Saves a subset of an account's settings: name, subtype and the two flags. */
+/** Saves a subset of an account's settings. */
 export function useUpdateAccount(accountId: string) {
 	const invalidate = useInvalidateAccount(accountId);
 

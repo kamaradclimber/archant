@@ -83,6 +83,9 @@ async function household() {
 	const checking = (
 		await openOwn({ name: "Compte joint", openingBalance: "2 000,00", openingDate: "2026-04-01" })
 	).id;
+	await sendOwn("PATCH", `/api/accounts/${checking}`, {
+		tags: ["Enable Banking", "last_sync:2026-12-02"],
+	});
 	const savings = await account({
 		name: "Livret A",
 		type: "depository",
@@ -260,7 +263,7 @@ async function snapshotOf(db: Database) {
 	return {
 		accounts: await rows(
 			sql`select name, type, subtype, currency, active, excluded_from_reports as excluded, details,
-				notes, institution_name as institutionName, institution_domain as institutionDomain from accounts order by name`,
+				notes, institution_name as institutionName, institution_domain as institutionDomain, tags from accounts order by name`,
 		),
 		balances: await rows(
 			sql`select a.name, b.date, b.balance from balances b join accounts a on a.id = b.account_id order by a.name, b.date`,
@@ -424,6 +427,12 @@ describe("importSureArchive", () => {
 					institutionDomain: "boursorama.com",
 				}),
 			);
+			expect(before.accounts).toContainEqual(
+				expect.objectContaining({
+					name: "Compte joint",
+					tags: '["Enable Banking","last_sync:2026-12-02"]',
+				}),
+			);
 			expect(after.transfers).toEqual(before.transfers);
 			expect(after.rejected).toEqual(before.rejected);
 			expect(after.valuations).toEqual(before.valuations);
@@ -446,6 +455,36 @@ describe("importSureArchive", () => {
 			expect(before.actions).toContainEqual(
 				expect.objectContaining({ type: "set_transaction_category", value: "Boulangerie" }),
 			);
+		});
+	});
+
+	it("imports accounts without Archant tags as untagged", async () => {
+		await ownDatabase();
+		await account({ name: "Compte sans tag", type: "depository", subtype: "checking" });
+
+		const records = new TextDecoder()
+			.decode(await allNdjson())
+			.split("\n")
+			.filter((row) => row.length > 0)
+			.map((row) => {
+				const parsed = z
+					.object({ type: z.string(), data: z.record(z.string(), z.unknown()) })
+					.parse(JSON.parse(row));
+
+				if (parsed.type === "Account") {
+					const archant = z.record(z.string(), z.unknown()).parse(parsed.data["archant"]);
+					delete archant["tags"];
+					parsed.data["archant"] = archant;
+				}
+
+				return JSON.stringify(parsed);
+			});
+		const { target } = await intoNewDatabase(new TextEncoder().encode(records.join("\n")));
+
+		await disposed(target, async () => {
+			await expect(target.db.all(sql`select tags from accounts`)).resolves.toEqual([
+				{ tags: "[]" },
+			]);
 		});
 	});
 

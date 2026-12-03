@@ -519,6 +519,8 @@
 			"title": "Edit account",
 			"description": "The currency does not change after the account is created. The opening balance is edited in the \"Balances\" tab.",
 			"name": "Name",
+			"tags": "Tags",
+			"tagsHint": "Separate tags with commas, for example Enable Banking, external script, last_sync:2026-12-02.",
 			"subtype": "Type",
 			"noSubtype": "None",
 			"excludedFromReports": "Exclude from reports",

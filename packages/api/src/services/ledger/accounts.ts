@@ -66,6 +66,7 @@ export async function createAccount(
 		institutionName: input.institutionName ?? null,
 		institutionDomain: input.institutionDomain ?? null,
 		notes: input.notes ?? null,
+		tags: [],
 		createdAt: now,
 		updatedAt: now,
 	};

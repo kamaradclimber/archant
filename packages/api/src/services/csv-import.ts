@@ -897,6 +897,7 @@ async function analyseTrades(
 								institutionName: null,
 								institutionDomain: null,
 								notes: null,
+								tags: [],
 								details: null,
 								opening: { date: addDays(first, -1), amount: toMinorUnits(0) },
 							},

@@ -95,6 +95,38 @@ test("a new name and subtype show in the header, the accounts column, /accounts 
 	]);
 });
 
+test("account tags are edited in the account dialog and shown on /accounts", async ({
+	page,
+	api,
+}) => {
+	const account = await api.openAccount({ name: uniqueName("Source") });
+	const bankTag = "Enable Banking";
+	const syncTag = "last_sync:2026-12-02";
+	const tags = [bankTag, syncTag];
+	const dialog = await openEdit(page, account);
+	const field = dialog.getByLabel("Étiquettes", { exact: true });
+
+	await expect(dialog.getByLabel("Couleur", { exact: true })).toHaveCount(0);
+	await field.fill(tags.join(", "));
+	await dialog.getByRole("button", { name: "Enregistrer" }).click();
+	await expect(dialog).toBeHidden();
+
+	await page.goto("/accounts");
+	const row = pageRow(page, account.name);
+	await expect(row.getByText(bankTag, { exact: true })).toBeVisible();
+	await expect(row.getByText(syncTag, { exact: true })).toBeVisible();
+
+	const reopened = await openEdit(page, account);
+	const savedField = reopened.getByLabel("Étiquettes", { exact: true });
+	await expect(savedField).toHaveValue(tags.join(", "));
+	await savedField.fill("");
+	await reopened.getByRole("button", { name: "Enregistrer" }).click();
+	await expect(reopened).toBeHidden();
+
+	await page.goto("/accounts");
+	await expect(pageRow(page, account.name).getByText(bankTag, { exact: true })).toHaveCount(0);
+});
+
 // Story 28.1: Sure's `include_blank`, « Aucun » in the dialog, the type's name elsewhere.
 test("a checking account switched to « Aucun » reads « Liquidités »", async ({ page, api }) => {
 	const account = await api.openAccount({ openingBalance: "500,00" });

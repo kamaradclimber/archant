@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import type { AccountSettingsFormInput } from "@archant/api/schemas/accounts";
-import { accountSettingsFormSchema } from "@archant/api/schemas/accounts";
+import { accountSettingsFormSchema, accountTagsSchema } from "@archant/api/schemas/accounts";
 import {
 	creditCardDetailsOf,
 	cryptoDetailsOf,
@@ -69,6 +69,7 @@ import { LOAN_FIELD_NAMES, completeLoanInput, loanDetailsToInput } from "@/lib/l
 
 const FIELD_NAMES = [
 	"name",
+	"tags",
 	"subtype",
 	"excludedFromReports",
 	"treatBalanceAsAvailableCredit",
@@ -189,7 +190,7 @@ type EditAccountDialogProps = {
 };
 
 /**
- * What Sure's account edit form changes: the name, the subtype within its
+ * What the account edit form changes: the name, tags, the subtype within its
  * type, a loan's, a card's, a property's, a vehicle's or a crypto account's details, a linked
  * card's toggle, and « Détails supplémentaires »: the institution, the notes
  * and the exclusion switch. Type, currency and the opening balance stay as the
@@ -212,6 +213,7 @@ export function EditAccountDialog({
 	const canEditBankSettings = admin && isCard && account.bankConnection !== null;
 	const values: AccountSettingsFormInput = {
 		name: account.name,
+		tags: account.tags.join(", "),
 		subtype: account.subtype,
 		excludedFromReports: account.excludedFromReports,
 		// The stored values, never the bank's fallback, as Rails' `text_field`.
@@ -271,33 +273,36 @@ export function EditAccountDialog({
 		onOpenChange(next);
 	};
 
-	const submit = form.handleSubmit(async ({ details, treatBalanceAsAvailableCredit, ...input }) => {
-		try {
-			// The API replaces the details whole, so every field always goes.
-			const saved = await updateAccount.mutateAsync({
-				...input,
-				...(isLoan ? { details: completeLoanInput(details) } : {}),
-				...(isCard ? { details: completeCreditCardInput(details) } : {}),
-				...(isProperty ? { details: completePropertyInput(details) } : {}),
-				...(isVehicle ? { details: completeVehicleInput(details) } : {}),
-				...(isCrypto ? { details: completeCryptoInput(details) } : {}),
-				...(canEditBankSettings ? { treatBalanceAsAvailableCredit } : {}),
-			});
-			toast.success(t("accountActions.form.saved", { name: saved.name }));
-			onOpenChange(false);
-		} catch (error) {
-			const apiError = error instanceof ApiError ? error : new ApiError("INTERNAL_ERROR");
-			const unplaced = applyFieldErrors(apiError.fields, FIELD_NAMES, form.setError);
+	const submit = form.handleSubmit(
+		async ({ details, tags, treatBalanceAsAvailableCredit, ...input }) => {
+			try {
+				// The API replaces the details whole, so every field always goes.
+				const saved = await updateAccount.mutateAsync({
+					...input,
+					tags: accountTagsSchema.parse((tags ?? "").split(",")),
+					...(isLoan ? { details: completeLoanInput(details) } : {}),
+					...(isCard ? { details: completeCreditCardInput(details) } : {}),
+					...(isProperty ? { details: completePropertyInput(details) } : {}),
+					...(isVehicle ? { details: completeVehicleInput(details) } : {}),
+					...(isCrypto ? { details: completeCryptoInput(details) } : {}),
+					...(canEditBankSettings ? { treatBalanceAsAvailableCredit } : {}),
+				});
+				toast.success(t("accountActions.form.saved", { name: saved.name }));
+				onOpenChange(false);
+			} catch (error) {
+				const apiError = error instanceof ApiError ? error : new ApiError("INTERNAL_ERROR");
+				const unplaced = applyFieldErrors(apiError.fields, FIELD_NAMES, form.setError);
 
-			if (
-				apiError.code !== "VALIDATION_ERROR" ||
-				unplaced.length > 0 ||
-				apiError.fields.length === 0
-			) {
-				showErrorToast(apiError.code);
+				if (
+					apiError.code !== "VALIDATION_ERROR" ||
+					unplaced.length > 0 ||
+					apiError.fields.length === 0
+				) {
+					showErrorToast(apiError.code);
+				}
 			}
-		}
-	});
+		},
+	);
 
 	return (
 		<Dialog open={open} onOpenChange={close}>
@@ -335,6 +340,25 @@ export function EditAccountDialog({
 							{...form.register("name")}
 						/>
 						<FieldMessage id="account-name-error" error={errors.name} />
+					</div>
+
+					<div className="flex flex-col gap-1.5">
+						<Label htmlFor="account-tags">{t("accountActions.form.tags")}</Label>
+						<Input
+							id="account-tags"
+							autoComplete="off"
+							aria-invalid={errors.tags !== undefined}
+							aria-describedby={
+								errors.tags === undefined
+									? "account-tags-hint"
+									: "account-tags-hint account-tags-error"
+							}
+							{...form.register("tags")}
+						/>
+						<p id="account-tags-hint" className="text-xs text-muted-foreground">
+							{t("accountActions.form.tagsHint")}
+						</p>
+						<FieldMessage id="account-tags-error" error={errors.tags} />
 					</div>
 
 					{kinds.length > 1 && (

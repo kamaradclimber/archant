@@ -46,6 +46,7 @@ const newAccount = {
 	institutionName: null,
 	institutionDomain: null,
 	notes: null,
+	tags: [],
 	details: null,
 	opening: { date: "2026-09-09", amount: toMinorUnits(0) },
 };

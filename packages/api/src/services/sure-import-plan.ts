@@ -63,8 +63,11 @@ import { addDays, today } from "../domain/dates.ts";
 import { isTooFarAhead } from "../domain/statement.ts";
 import { tradeAmount, tradeValue } from "../domain/trades.ts";
 import { IMPORT_LABELS } from "../lib/import-labels.ts";
-import { ACCOUNT_NAME_MAX_LENGTH } from "../schemas/accounts.ts";
-import { parseAccountDetails } from "../schemas/accounts.ts";
+import {
+	ACCOUNT_NAME_MAX_LENGTH,
+	accountTagsSchema,
+	parseAccountDetails,
+} from "../schemas/accounts.ts";
 import { MERCHANT_WEBSITE_MAX_LENGTH } from "../schemas/merchants.ts";
 import { LABEL_MAX_LENGTH, NOTES_MAX_LENGTH } from "../schemas/transactions.ts";
 import { householdLocale } from "./household-locale.ts";
@@ -120,6 +123,7 @@ export type PlanAccount = {
 	institutionName: string | null;
 	institutionDomain: string | null;
 	notes: string | null;
+	tags: string[];
 	details: AccountDetails | null;
 	/** A stored balance (AD-5), the start of the forward computation. */
 	opening: { date: IsoDate; amount: MinorUnits };
@@ -508,6 +512,8 @@ function readAccounts(reader: Reader): PlanAccount[] {
 
 	return recordsOf(parsed, "Account").flatMap((record): PlanAccount[] => {
 		const { data } = record;
+		const archant = archantOf(data);
+		const tags = accountTagsSchema.safeParse(archant.tags);
 		const sourceId = idOf(data.id);
 		const kind = accountKind(data);
 
@@ -588,6 +594,7 @@ function readAccounts(reader: Reader): PlanAccount[] {
 				institutionName: textOf(data.institution_name),
 				institutionDomain: textOf(data.institution_domain),
 				notes: textOf(data.notes),
+				tags: tags.success ? tags.data : [],
 				details: detailsOf(kind.type, data, currency, opening.date),
 				opening,
 			},

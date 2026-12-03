@@ -1186,6 +1186,7 @@ function accountOf(
 		institutionName: null,
 		institutionDomain: null,
 		notes: null,
+		tags: [],
 		details,
 		opening,
 	};

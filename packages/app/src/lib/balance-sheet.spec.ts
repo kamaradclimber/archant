@@ -21,6 +21,7 @@ const account = (
 		type,
 		subtype: null,
 		currency: "EUR",
+		tags: [],
 		balance: toMinorUnits(balance),
 		active: true,
 		excludedFromReports: false,

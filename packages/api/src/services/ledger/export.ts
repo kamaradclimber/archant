@@ -66,6 +66,7 @@ export const EXPORTED_COLUMNS = {
 		institutionName: accounts.institutionName,
 		institutionDomain: accounts.institutionDomain,
 		notes: accounts.notes,
+		tags: accounts.tags,
 		createdAt: accounts.createdAt,
 		updatedAt: accounts.updatedAt,
 	},

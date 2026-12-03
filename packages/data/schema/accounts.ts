@@ -51,6 +51,10 @@ export const accounts = sqliteTable(
 		institutionName: text("institution_name"),
 		institutionDomain: text("institution_domain"),
 		notes: text("notes"),
+		tags: text("tags", { mode: "json" })
+			.$type<string[]>()
+			.notNull()
+			.default(sql`'[]'`),
 		createdAt: integer("created_at").notNull(),
 		updatedAt: integer("updated_at").notNull(),
 	},

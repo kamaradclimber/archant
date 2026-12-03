@@ -845,6 +845,20 @@ describe("exportArchive", () => {
 		]);
 	});
 
+	it("writes account tags in Archant's account extension without changing Sure's CSV", async () => {
+		await ownDatabase();
+		const id = await account({ name: "Compte étiqueté", type: "depository", subtype: "checking" });
+		const tags = ["Enable Banking", "last_sync:2026-12-02"];
+		await sendOwn("PATCH", `/api/accounts/${id}`, { tags });
+
+		const archive = await exported();
+		const exportedAccount = archive.of("Account").find((row) => row["id"] === id);
+
+		expect(exportedAccount).toMatchObject({ archant: { tags } });
+		expect(archive.csv("accounts.csv")[0]).toHaveLength(7);
+		expect(surePreflight(archive.ndjson)).toEqual([]);
+	});
+
 	it("writes an account's institution and notes as Sure's `as_json`, a linked one's bank as its name", async () => {
 		await ownDatabase();
 		const db = database();

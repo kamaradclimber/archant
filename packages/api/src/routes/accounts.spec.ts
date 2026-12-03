@@ -2053,6 +2053,61 @@ describe("PATCH /api/accounts/:id", () => {
 		expect(listBody.parse(body).data.items[0]?.accountName).toBe("Livret A");
 	});
 
+	it("normalizes account tags and includes them in the accounts list", async () => {
+		const account = await openAccount();
+
+		const saved = await patchAccount(account.id, {
+			tags: [" Enable Banking ", "", "manual script", "Enable Banking"],
+		});
+		const listed = await request("GET", "/api/accounts");
+		const accountsList = z
+			.object({
+				data: z.object({
+					groups: z.array(
+						z.object({
+							accounts: z.array(z.object({ id: z.string(), tags: z.array(z.string()) })),
+						}),
+					),
+				}),
+			})
+			.parse(listed.body);
+		const listedAccount = accountsList.data.groups
+			.flatMap((group) => group.accounts)
+			.find((row) => row.id === account.id);
+
+		expect(saved.status).toBe(200);
+		expect(saved.body).toMatchObject({ data: { tags: ["Enable Banking", "manual script"] } });
+		expect(listedAccount?.tags).toEqual(["Enable Banking", "manual script"]);
+	});
+
+	it("replaces and clears the tags stored on an account", async () => {
+		const account = await openAccount();
+		await patchAccount(account.id, { tags: ["last_sync:2026-12-02"] });
+
+		const replaced = await patchAccount(account.id, { tags: ["external script"] });
+		const cleared = await patchAccount(account.id, { tags: [] });
+
+		expect(replaced.body).toMatchObject({ data: { tags: ["external script"] } });
+		expect(cleared.body).toMatchObject({ data: { tags: [] } });
+	});
+
+	it("refuses account tags over the count or name limit", async () => {
+		const account = await openAccount();
+		const tooMany = await patchAccount(account.id, {
+			tags: Array.from({ length: 51 }, (_, index) => `tag-${index}`),
+		});
+		const tooLong = await patchAccount(account.id, { tags: ["x".repeat(101)] });
+
+		for (const { status, body } of [tooMany, tooLong]) {
+			expect(status).toBe(400);
+			expect(errorBody.parse(body).error).toMatchObject({ code: "VALIDATION_ERROR" });
+		}
+		expect(errorBody.parse(tooMany.body).error.fields).toEqual([{ path: "tags", code: "too_big" }]);
+		expect(errorBody.parse(tooLong.body).error.fields).toEqual([
+			{ path: "tags", code: "too_long" },
+		]);
+	});
+
 	it("moves a checking account to savings and leaves its balance alone", async () => {
 		const account = await openAccount();
 		await postTransaction(account.id, expense);

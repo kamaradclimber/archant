@@ -56,6 +56,7 @@ export type AccountSummary = {
 	type: AccountType;
 	subtype: AccountSubtype | null;
 	currency: string;
+	tags: string[];
 	/** Stored balance at the end of today; zero before the account's oldest entry. */
 	balance: MinorUnits;
 	/**
@@ -129,6 +130,7 @@ async function summarise(
 		type: account.type,
 		subtype: account.subtype,
 		currency: account.currency,
+		tags: account.tags,
 		balance: balance?.amount ?? toMinorUnits(0),
 		active: account.active,
 		excludedFromReports: account.excludedFromReports,
@@ -394,8 +396,8 @@ export async function currencyOf(deps: ServiceDeps, accountId: string): Promise<
 }
 
 /**
- * Renames, retypes within its type, deactivates or excludes an account, sets
- * its type's details, its institution and notes, and a linked card's toggle,
+ * Renames, retypes within its type, assigns its tags, deactivates or excludes
+ * an account, sets its type's details, its institution and notes, and a linked card's toggle,
  * and returns it as its page shows it. Updating `accounts` is not a money write, so it happens
  * here rather than in the ledger. The toggle is written with the account, in
  * one transaction, and ignored on any other account, as Sure's; a change
@@ -455,6 +457,7 @@ export async function updateAccount(
 				...(patch.subtype === undefined ? {} : { subtype: patch.subtype }),
 				...(patch.active === undefined ? {} : { active: patch.active }),
 				...(details === undefined ? {} : { details }),
+				...(patch.tags === undefined ? {} : { tags: patch.tags }),
 				...(patch.excludedFromReports === undefined
 					? {}
 					: { excludedFromReports: patch.excludedFromReports }),

@@ -103,6 +103,19 @@ describe("runMigrations", () => {
 		await expect(upgraded.all(sql`pragma foreign_key_check`)).resolves.toEqual([]);
 	});
 
+	it("gives existing accounts an empty tag set on upgrade", async () => {
+		await migrateBefore(url, "0119");
+		const previous = await createDb(url);
+		await insertAccount(previous, "a1", "depository", "checking");
+		previous.$client.close();
+
+		const upgraded = await migrated();
+
+		await expect(upgraded.all(sql`select id, tags from accounts`)).resolves.toEqual([
+			{ id: "a1", tags: "[]" },
+		]);
+	});
+
 	it("gives existing budgets their calendar dates and keeps their category allocations", async () => {
 		await migrateBefore(url, "0107");
 		db = await createDb(url);

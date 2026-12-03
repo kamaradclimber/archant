@@ -519,6 +519,8 @@
 			"title": "Modifier le compte",
 			"description": "La devise ne change pas après la création du compte. Le solde d'ouverture se modifie dans l'onglet « Soldes ».",
 			"name": "Nom",
+			"tags": "Étiquettes",
+			"tagsHint": "Séparez les étiquettes par des virgules, par ex. Enable Banking, script externe, last_sync:2026-12-02.",
 			"subtype": "Type",
 			"noSubtype": "Aucun",
 			"excludedFromReports": "Exclure des rapports",

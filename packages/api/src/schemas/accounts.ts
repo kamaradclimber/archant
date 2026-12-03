@@ -46,6 +46,34 @@ export const ACCOUNT_NAME_MAX_LENGTH = 100;
 // One rule for creating and renaming, so a name the one accepts the other does too.
 const accountName = z.string().trim().min(1).max(ACCOUNT_NAME_MAX_LENGTH);
 
+const ACCOUNT_TAGS_MAX_COUNT = 50;
+const ACCOUNT_TAG_MAX_LENGTH = 100;
+
+export const accountTagsSchema = z
+	.array(z.string().trim())
+	.superRefine((tags, context) => {
+		const nonEmpty = tags.filter((tag) => tag.length > 0);
+
+		if (nonEmpty.length > ACCOUNT_TAGS_MAX_COUNT) {
+			context.addIssue({ code: "custom", message: "too_big" });
+		}
+
+		if (nonEmpty.some((tag) => tag.length > ACCOUNT_TAG_MAX_LENGTH)) {
+			context.addIssue({ code: "custom", message: "too_long" });
+		}
+	})
+	.transform((tags) => [...new Set(tags.filter((tag) => tag.length > 0))]);
+
+const accountTagsTextSchema = z.string().superRefine((text, context) => {
+	const parsed = accountTagsSchema.safeParse(text.split(","));
+
+	if (!parsed.success) {
+		for (const issue of parsed.error.issues) {
+			context.addIssue({ code: "custom", message: issue.message });
+		}
+	}
+});
+
 // `invalid_subtype`, not the enum's `invalid_value`: a subtype no type has,
 // such as a vehicle's `car`, is refused the way another type's subtype is.
 const accountSubtype = z.custom<AccountSubtype>(isAccountSubtype, "invalid_subtype").nullable();
@@ -821,6 +849,7 @@ export const updateAccountSchema = z
 		subtype: accountSubtype.optional(),
 		active: z.boolean().optional(),
 		excludedFromReports: z.boolean().optional(),
+		tags: accountTagsSchema.optional(),
 		details: z
 			.union([
 				loanDetailsInputSchema.required(),
@@ -839,9 +868,9 @@ export type UpdateAccountInput = z.input<typeof updateAccountSchema>;
 export type UpdateAccountRequest = z.output<typeof updateAccountSchema>;
 
 /**
- * The account's edit dialog: the name and subtype as typed, the exclusion
- * switch, its type's details, checked the way the API checks them plus the
- * bounds of Sure's forms, and a linked card's toggle. The
+ * The account's edit dialog: the name and subtype as typed, its tags, the
+ * exclusion switch, its type's details, checked the way the API checks them
+ * plus the bounds of Sure's forms, and a linked card's toggle. The
  * account's currency decides how many decimals the amounts may have, and its
  * opening date is origination when the loan gives no start date.
  */
@@ -855,6 +884,7 @@ export function accountSettingsFormSchema(account: {
 			name: accountName,
 			subtype: z.enum(ACCOUNT_SUBTYPES).nullable(),
 			excludedFromReports: z.boolean(),
+			tags: accountTagsTextSchema.optional(),
 			details: accountDetailsInputSchema.optional(),
 			treatBalanceAsAvailableCredit: z.boolean().optional(),
 			...additionalDetailsShape,

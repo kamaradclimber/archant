@@ -913,6 +913,7 @@ async function* allNdjson(deps: ServiceDeps, readers: Readers, counts: Counts) {
 					archant: {
 						type: account.type,
 						subtype: account.subtype,
+						tags: account.tags,
 						...(account.type === "loan" ? { loan_end_date: loan?.endDate ?? null } : {}),
 						...(account.type === "property"
 							? { address: propertyAddress(propertyDetailsOf(account)) }

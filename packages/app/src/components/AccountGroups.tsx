@@ -9,10 +9,12 @@ import { AccountRowMenu } from "@/components/AccountRowMenu";
 import { ExcludedMarker } from "@/components/ExcludedMarker";
 import { InsetGroup } from "@/components/InsetGroup";
 import { Money } from "@/components/Money";
+import { TagBadge } from "@/components/TagBadge";
 import { TintedIcon } from "@/components/TintedIcon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCanWrite } from "@/hooks/usePermissions";
 import { kindOf } from "@/lib/account-kinds";
+import { accountTagColor } from "@/lib/account-tag-color";
 import { cn } from "@/lib/utils";
 
 /**
@@ -84,6 +86,17 @@ export function AccountGroups({ list }: { list: AccountListData }) {
 												<p className="text-xs text-muted-foreground">
 													{t(`accounts.subtypes.${kindOf(account.type, account.subtype)}`)}
 												</p>
+												{account.tags.length > 0 && (
+													<div className="mt-1 flex flex-wrap gap-1">
+														{account.tags.map((name) => (
+															<TagBadge
+																key={name}
+																tag={{ name, color: accountTagColor(name) }}
+																className="h-5"
+															/>
+														))}
+													</div>
+												)}
 												{/* Sure's `supports_default? && is_default`, without its `opacity-50`, which fails contrast. */}
 												{account.id === list.defaultAccountId && supportsDefault(account.type) && (
 													<p className="text-xs text-muted-foreground">

@@ -4,6 +4,7 @@ import {
 	accountSettingsFormSchema,
 	createAccountFormSchema,
 	createAccountSchema,
+	updateAccountSchema,
 } from "./accounts.ts";
 
 const loan = {
@@ -17,6 +18,36 @@ const loan = {
 
 const issuesOf = (result: { success: boolean; error?: { issues: unknown[] } }) =>
 	result.error?.issues ?? [];
+
+describe("account tags", () => {
+	it("trims values, ignores blanks and removes exact duplicates", () => {
+		expect(
+			updateAccountSchema.parse({ tags: [" Enable Banking ", "", "manual", "Enable Banking"] }),
+		).toEqual({ tags: ["Enable Banking", "manual"] });
+	});
+
+	it("bounds tag count and names in both the API and edit form", () => {
+		const tooMany = Array.from({ length: 51 }, (_, index) => `tag-${index}`);
+		const form = accountSettingsFormSchema(loan);
+
+		expect(issuesOf(updateAccountSchema.safeParse({ tags: tooMany }))).toMatchObject([
+			{ path: ["tags"], message: "too_big" },
+		]);
+		expect(issuesOf(updateAccountSchema.safeParse({ tags: ["x".repeat(101)] }))).toMatchObject([
+			{ path: ["tags"], message: "too_long" },
+		]);
+		expect(
+			issuesOf(
+				form.safeParse({
+					name: "Prêt",
+					subtype: "auto",
+					excludedFromReports: false,
+					tags: tooMany.join(","),
+				}),
+			),
+		).toMatchObject([{ path: ["tags"], message: "too_big" }]);
+	});
+});
 
 describe("the term bound of Sure's loan form", () => {
 	it.each(["0", "1201"])(

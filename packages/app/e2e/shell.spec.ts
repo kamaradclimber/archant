@@ -56,6 +56,7 @@ const summary = (
 	subtype,
 	currency: "EUR",
 	balance,
+	tags: [],
 	active: true,
 	excludedFromReports: false,
 	includeInFinances: true,

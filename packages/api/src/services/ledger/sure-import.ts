@@ -86,6 +86,7 @@ export async function insertSureAccounts(
 				institutionName: account.institutionName,
 				institutionDomain: account.institutionDomain,
 				notes: account.notes,
+				tags: account.tags,
 				createdAt: at,
 				updatedAt: at,
 			} satisfies Account,
