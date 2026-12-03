@@ -228,6 +228,16 @@ async function bankAccountSyncedAt(id: string) {
 	return row?.lastSyncedAt;
 }
 
+async function accountTagsOf(id: string) {
+	const row = await temp.db
+		.select({ tags: accounts.tags })
+		.from(accounts)
+		.where(eq(accounts.id, id))
+		.get();
+
+	return row?.tags;
+}
+
 const transactionRequests = (requests: ReturnType<typeof mockProvider>, uid: string) =>
 	requests.filter(({ path }) => path === `/accounts/${uid}/transactions`);
 
@@ -241,8 +251,8 @@ function failingOn(uid: string) {
 	});
 }
 
-/** Deps whose third `update` outside a transaction throws, as a full disk would. */
-function failingThirdUpdate(): BankConnectionDeps {
+/** Deps whose second `update` outside a transaction throws, as a full disk would. */
+function failingSecondUpdate(): BankConnectionDeps {
 	const base = deps();
 	const { db } = base;
 	let calls = 0;
@@ -258,7 +268,7 @@ function failingThirdUpdate(): BankConnectionDeps {
 			update: (table) => {
 				calls += 1;
 
-				if (calls === 3) {
+				if (calls === 2) {
 					throw new Error("disk full");
 				}
 
@@ -430,6 +440,27 @@ describe("syncConnection", () => {
 			),
 		).resolves.toEqual([{ source: "enable-banking", connectionId, importId: null }]);
 		await expect(connectionRow(connectionId)).resolves.toMatchObject({ syncStartedAt: null });
+	});
+
+	it("sets Enable Banking sync tags while preserving other account tags", async () => {
+		mockProvider();
+		const connectionId = await newConnection();
+		const { accountId } = await linkedAccount(connectionId, FIXTURE_CHECKING_UID);
+		await temp.db
+			.update(accounts)
+			.set({
+				tags: ["manual:checking", "source:external-script", "last_sync:2026-01-01T00:00:00Z"],
+			})
+			.where(eq(accounts.id, accountId));
+
+		await syncConnection(deps(), connectionId);
+
+		await expect(accountTagsOf(accountId)).resolves.toEqual([
+			"manual:checking",
+			"source:external-script",
+			"source:enable-banking",
+			"last_sync:2026-09-24T10:00:00Z",
+		]);
 	});
 
 	it("names lines from the household's merchants, and creates each counterparty's, as Sure", async () => {
@@ -614,6 +645,10 @@ describe("syncConnection", () => {
 		await expect(balanceOn(deps(), accountId, "2026-09-25")).resolves.toMatchObject({
 			amount: 123456,
 		});
+		await expect(accountTagsOf(accountId)).resolves.toEqual([
+			"source:enable-banking",
+			"last_sync:2026-09-25T10:00:00Z",
+		]);
 	});
 
 	it("keeps the first day's bank balance as a snapshot when the next day brings another", async () => {
@@ -718,6 +753,10 @@ describe("syncConnection", () => {
 		const connectionId = await newConnection({ lastSyncedAt: NOW - 2 * DAY });
 		const good = await linkedAccount(connectionId, FIXTURE_CHECKING_UID);
 		const bad = await linkedAccount(connectionId, FIXTURE_CARD_UID);
+		await temp.db
+			.update(accounts)
+			.set({ tags: ["manual:card", "last_sync:2026-01-01T00:00:00Z"] })
+			.where(eq(accounts.id, bad.accountId));
 
 		const status = await syncConnection(deps(), connectionId);
 
@@ -726,6 +765,14 @@ describe("syncConnection", () => {
 		await expect(transactionCount(bad.accountId)).resolves.toBe(0);
 		await expect(bankAccountSyncedAt(good.bankAccountId)).resolves.toBe(NOW);
 		await expect(bankAccountSyncedAt(bad.bankAccountId)).resolves.toBeNull();
+		await expect(accountTagsOf(good.accountId)).resolves.toEqual([
+			"source:enable-banking",
+			"last_sync:2026-09-24T10:00:00Z",
+		]);
+		await expect(accountTagsOf(bad.accountId)).resolves.toEqual([
+			"manual:card",
+			"last_sync:2026-01-01T00:00:00Z",
+		]);
 		await expect(balanceOn(deps(), bad.accountId, "2026-09-24")).resolves.toMatchObject({
 			amount: 100000,
 		});
@@ -1158,9 +1205,8 @@ describe("syncConnection", () => {
 		mockProvider();
 		const connectionId = await newConnection();
 		await linkedAccount(connectionId, FIXTURE_CHECKING_UID);
-		// The lease, then the bank account's window, then the connection's
-		// state: that third write fails.
-		const failing = failingThirdUpdate();
+		// The lease, then the connection's state: that second write fails.
+		const failing = failingSecondUpdate();
 
 		await expect(syncConnection(failing, connectionId)).rejects.toThrow("disk full");
 		await expect(connectionRow(connectionId)).resolves.toMatchObject({ syncStartedAt: null });
@@ -1790,7 +1836,7 @@ describe("syncAll", () => {
 		await linkedAccount(first, FIXTURE_CHECKING_UID);
 		const second = await newConnection({ createdAt: NOW - 1 });
 		await linkedAccount(second, FIXTURE_CARD_UID);
-		const failing = failingThirdUpdate();
+		const failing = failingSecondUpdate();
 
 		await expect(syncAll(failing)).resolves.toEqual([
 			{ id: first, result: "failed" },
@@ -2290,9 +2336,8 @@ describe("startDailySync", () => {
 	it("logs a run that throws with its connection and code, releases the lease and never rejects", async () => {
 		mockProvider();
 		const { connectionId } = await dueConnection();
-		// The lease, then the bank account's window, then the connection's
-		// state: that third write fails.
-		const failing = failingThirdUpdate();
+		// The lease, then the connection's state: that second write fails.
+		const failing = failingSecondUpdate();
 
 		const daily = await startDailySync(failing);
 

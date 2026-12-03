@@ -25,3 +25,25 @@ Archant SHALL let users with permission to edit an account assign and remove tag
 - **WHEN** an administrator exports a household containing tagged accounts and imports the Archant archive into another household
 - **THEN** the imported accounts retain their tag names
 - **AND** an archive without Archant account tags imports those accounts with no tags
+
+### Requirement: Enable Banking sync tags
+
+Archant SHALL set `source:enable-banking` on each linked account whose Enable Banking sync succeeds and SHALL replace any existing `last_sync:*` tag with the successful sync's UTC ISO 8601 timestamp at second precision. It SHALL preserve all other account tags. A successful sync SHALL refresh the timestamp even when the bank returns no new transactions. An account whose sync fails SHALL retain its existing tags.
+
+#### Scenario: A linked account sync succeeds
+
+- **WHEN** Enable Banking successfully syncs a linked account
+- **THEN** the account has exactly one `source:enable-banking` tag
+- **AND** it has one `last_sync:<UTC timestamp>` tag reflecting the sync
+- **AND** all unrelated tags remain unchanged
+
+#### Scenario: A successful sync returns no new transactions
+
+- **WHEN** Enable Banking successfully reads an account but the ledger has no new transactions
+- **THEN** the account's `last_sync:*` tag is refreshed
+
+#### Scenario: One linked account fails in a multi-account sync
+
+- **WHEN** Enable Banking syncs several linked accounts and one account fails
+- **THEN** successfully synced accounts receive the source and refreshed last-sync tags
+- **AND** the failed account's tags remain unchanged

@@ -39,6 +39,8 @@ import { runRulesAfterSync } from "./rules.ts";
  * start date: Sure's `3.months.ago`, the default its setup page offers too.
  */
 const FIRST_WINDOW_MONTHS = 3;
+const ENABLE_BANKING_SOURCE_TAG = "source:enable-banking";
+const LAST_SYNC_TAG_PREFIX = "last_sync:";
 
 /** Each window starts this far before the last sync, for lines a bank books late. */
 const OVERLAP_DAYS = 7;
@@ -72,6 +74,18 @@ export function windowStart(
 	return lastSyncedAt === null
 		? (syncStartDate ?? addMonths(day, -FIRST_WINDOW_MONTHS))
 		: addDays(today(timeZone, new Date(lastSyncedAt)), -OVERLAP_DAYS);
+}
+
+function tagsAfterEnableBankingSync(tags: string[], syncedAt: number): string[] {
+	const timestamp = `${new Date(syncedAt).toISOString().slice(0, 19)}Z`;
+
+	return [
+		...tags.filter(
+			(tag) => tag !== ENABLE_BANKING_SOURCE_TAG && !tag.startsWith(LAST_SYNC_TAG_PREFIX),
+		),
+		ENABLE_BANKING_SOURCE_TAG,
+		`${LAST_SYNC_TAG_PREFIX}${timestamp}`,
+	];
 }
 
 /**
@@ -274,10 +288,27 @@ async function runSync(
 				);
 			}
 
-			await deps.db
-				.update(bankAccounts)
-				.set({ lastSyncedAt: startedAt })
-				.where(eq(bankAccounts.id, item.bankAccountId));
+			const syncedAt = Date.now();
+			await deps.db.transaction(async (tx) => {
+				const account = await tx
+					.select({ tags: accounts.tags })
+					.from(accounts)
+					.where(eq(accounts.id, item.accountId))
+					.get();
+
+				if (account === undefined) {
+					throw new AppError("NOT_FOUND", "No account has this id.");
+				}
+
+				await tx
+					.update(accounts)
+					.set({ tags: tagsAfterEnableBankingSync(account.tags, syncedAt), updatedAt: syncedAt })
+					.where(eq(accounts.id, item.accountId));
+				await tx
+					.update(bankAccounts)
+					.set({ lastSyncedAt: startedAt })
+					.where(eq(bankAccounts.id, item.bankAccountId));
+			});
 			deps.logger.info(
 				{
 					connectionId,
