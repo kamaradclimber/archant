@@ -91,14 +91,15 @@ export type AccountPerformanceData = {
 	investedCapital: MinorUnits;
 	/** The average of the daily value, the fee rate's denominator. */
 	averageCapital: MinorUnits;
-	gain: MinorUnits;
+	/** `null` when no contribution was ever recorded: the account's basis is unknown. */
+	gain: MinorUnits | null;
 	gainPercent: number | null;
 	/** The annual rate the household's money earned, fees taken. */
 	mwr: number | null;
 	/** The annual rate the portfolio itself earned; `null` when no valuation carries it. */
 	twr: number | null;
-	/** The gain spread evenly over the span. */
-	averageYearlyGain: MinorUnits;
+	/** The gain spread evenly over the span; `null` with no gain to spread. */
+	averageYearlyGain: MinorUnits | null;
 	fees: PerformanceFees;
 	coverage: PerformanceCoverage;
 	annual: PerformanceYear[];
@@ -108,9 +109,9 @@ export type AccountPerformanceData = {
 /** A movement on its day, as the envelope sorts it. */
 type Movement = FlowInput & { date: IsoDate };
 
-/** A percentage with two decimals, `null` when the denominator is nothing. */
+/** A percentage with two decimals, `null` when the denominator cannot carry one. */
 const percentOf = (part: number, whole: number): number | null =>
-	whole === 0 ? null : Math.round((part / whole) * 10_000) / 100;
+	whole <= 0 ? null : Math.round((part / whole) * 10_000) / 100;
 
 const yearOf = (date: IsoDate): number => Number(date.slice(0, 4));
 
@@ -173,7 +174,9 @@ export async function accountPerformance(
 	const value = points.at(-1)?.balance ?? toMinorUnits(0);
 	const years = daysBetween(start, to) / DAYS_PER_YEAR;
 	const netInvested = toMinorUnits(envelope.contributions - envelope.withdrawals);
-	const gain = toMinorUnits(value - netInvested);
+	// An account nothing was ever paid into has no basis to measure a gain
+	// against: its whole value would read as one, as « Ferme en vie » did.
+	const gain = envelope.contributionCount === 0 ? null : toMinorUnits(value - netInvested);
 	const mwr = moneyWeightedReturn(envelope.external, to, value);
 	const grossMwr = mwr === null ? null : moneyWeightedReturn(envelope.external, to, value, fees);
 	const averageCapital = averageBalance(points);
@@ -189,12 +192,17 @@ export async function accountPerformance(
 		investedCapital: netInvested,
 		averageCapital,
 		gain,
-		gainPercent: percentOf(gain, netInvested),
+		gainPercent: gain === null ? null : percentOf(gain, netInvested),
 		mwr,
 		// Without a revaluation in the window, the balance between two flows is
-		// their sum, and a time-weighted rate would describe the calendar.
-		twr: valuedOn(valuations, to) ? timeWeightedReturn(points, envelope.external) : null,
-		averageYearlyGain: toMinorUnits(years <= 0 ? 0 : Math.round(gain / years)),
+		// their sum, and a time-weighted rate would describe the calendar; with
+		// no contribution ever recorded, the balance appeared from nowhere and
+		// the portfolio has no measured life either.
+		twr:
+			envelope.contributionCount > 0 && valuedOn(valuations, to)
+				? timeWeightedReturn(points, envelope.external)
+				: null,
+		averageYearlyGain: gain === null || years <= 0 ? null : toMinorUnits(Math.round(gain / years)),
 		fees: {
 			total: feesPaid,
 			perYear: toMinorUnits(years <= 0 ? 0 : Math.round(feesPaid / years)),

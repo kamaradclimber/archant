@@ -94,9 +94,34 @@ describe("flowOf", () => {
 		expect(
 			flowOf(movement({ amount: toMinorUnits(30_000), label: "prelevement (#80020988)" })),
 		).toBe("contribution");
+	});
+
+	it("reads a redemption named as one as a withdrawal, « rachat » never as a purchase", () => {
 		expect(flowOf(movement({ amount: toMinorUnits(-1_059_493), label: "Rachat partiel" }))).toBe(
 			"withdrawal",
 		);
+		expect(flowOf(movement({ amount: toMinorUnits(-1_070_519), label: "RACHAT PARTIEL" }))).toBe(
+			"withdrawal",
+		);
+		expect(
+			flowOf(movement({ amount: toMinorUnits(-920_000), label: "Retrait vers compte courant" })),
+		).toBe("withdrawal");
+	});
+
+	it.each([
+		["ACHAT COMPTANT 20 juin 2023", -74129],
+		["ACHAT COMPTANT ETR 5 déc. 2025", -2999005],
+		["Paiement souscription 587030 - Melvan Horizon", -500000],
+		["Vente de titres", 123456],
+	])("reads %j as money staying in the portfolio", (label, amount) => {
+		expect(flowOf(movement({ amount: toMinorUnits(amount), label }))).toBe("internal");
+	});
+
+	it("keeps an outflow nothing explains inside the portfolio rather than inventing a gain", () => {
+		// The seven purchases of a PEA arrived as plain transactions: read as
+		// withdrawals, they offset its contributions and its whole value became a
+		// gain of 93 821 €.
+		expect(flowOf(movement({ amount: toMinorUnits(-2_004_402), label: "" }))).toBe("internal");
 	});
 
 	it("does not read a label that merely mentions a rate as income", () => {
@@ -116,7 +141,10 @@ describe("envelopeOf", () => {
 	it("counts contributions and withdrawals across the border, and income inside it", () => {
 		const envelope = envelopeOf([
 			...movements,
-			dated("2026-07-08", { amount: toMinorUnits(-1_059_493) }),
+			dated("2026-07-08", {
+				amount: toMinorUnits(-1_059_493),
+				label: "Rachat partiel",
+			}),
 		]);
 
 		expect(envelope.contributions).toBe(500_000);

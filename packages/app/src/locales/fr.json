@@ -1430,7 +1430,8 @@
 			"contributions_other": "{{count}} versements",
 			"withdrawals_one": "aucun retrait",
 			"withdrawals_other": "{{count}} retraits",
-			"since": "Valorisé depuis le {{since}} : avant, le solde ne comptait que les versements et les frais."
+			"since": "Valorisé depuis le {{since}} : avant, le solde ne comptait que les versements et les frais.",
+			"unfunded": "Aucun apport n'est enregistré sur ce compte : sa plus-value et ses rendements ne sont pas calculables, seule sa valeur l'est."
 		}
 	},
 	"imports": {

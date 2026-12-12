@@ -1430,7 +1430,8 @@
 			"contributions_other": "{{count}} contributions",
 			"withdrawals_one": "no withdrawal",
 			"withdrawals_other": "{{count}} withdrawals",
-			"since": "Valued from {{since}}: before that, the balance only counted the contributions and the fees."
+			"since": "Valued from {{since}}: before that, the balance only counted the contributions and the fees.",
+			"unfunded": "No contribution is recorded on this account: its gain and its returns cannot be computed, only its value can."
 		}
 	},
 	"imports": {

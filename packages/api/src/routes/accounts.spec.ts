@@ -4229,13 +4229,27 @@ describe("GET /api/accounts/:id/performance", () => {
 
 	it("reads an account nothing was put into without inventing a rate", async () => {
 		const account = await openAccount({ ...pea, openingBalance: "0" });
+		// A valuation gives it a value with no contribution behind it, as
+		// « Ferme en vie » holds 35 989 € with not one movement.
+		await postSnapshot(account.id, { date: "2026-09-15", balance: "900,00" });
 
 		const data = await performanceOf(account.id);
 
-		expect(data).toMatchObject({ investedCapital: 0, gain: 0, mwr: null, twr: null });
+		// The whole value would read as a gain: the basis is unknown, not zero.
+		expect(data).toMatchObject({
+			investedCapital: 0,
+			gain: null,
+			gainPercent: null,
+			averageYearlyGain: null,
+			value: 90_000,
+			mwr: null,
+			twr: null,
+		});
 		expect(data.coverage).toMatchObject({
-			valuation: "none",
-			since: null,
+			// The snapshot states the balance, so the value is known; what the
+			// household paid for it is not.
+			valuation: "throughout",
+			since: "2026-09-15",
 			contributionCount: 0,
 		});
 	});

@@ -557,6 +557,10 @@ function Coverage({ data }: { data: PerformanceData }) {
 	return (
 		<div className="flex flex-col gap-1 text-xs text-muted-foreground">
 			<p>{coverageText(t, data)}</p>
+			{data.coverage.contributionCount === 0 && (
+				// Nothing to measure a gain against, however much the account holds.
+				<p>{t("performance.coverage.unfunded")}</p>
+			)}
 			{last !== undefined && (
 				<p>
 					{t("performance.coverage.anomalies", {
@@ -612,7 +616,11 @@ function PerformancePanel({ performance }: PerformancePanelProps) {
 					label={t("performance.figures.gain")}
 					hint={data.gainPercent === null ? undefined : formatSignedPercent(data.gainPercent)}
 				>
-					<Money amount={data.gain} currency={data.currency} plusSign />
+					{data.gain === null ? (
+						t("performance.figures.none")
+					) : (
+						<Money amount={data.gain} currency={data.currency} plusSign />
+					)}
 				</Figure>
 				<Figure label={t("performance.figures.mwr")}>
 					{data.mwr === null ? t("performance.figures.none") : formatRate(data.mwr)}
@@ -621,7 +629,11 @@ function PerformancePanel({ performance }: PerformancePanelProps) {
 					{data.twr === null ? t("performance.figures.none") : formatRate(data.twr)}
 				</Figure>
 				<Figure label={t("performance.figures.averageYearlyGain")}>
-					<Money amount={data.averageYearlyGain} currency={data.currency} plusSign />
+					{data.averageYearlyGain === null ? (
+						t("performance.figures.none")
+					) : (
+						<Money amount={data.averageYearlyGain} currency={data.currency} plusSign />
+					)}
 				</Figure>
 			</dl>
 

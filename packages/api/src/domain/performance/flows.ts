@@ -74,6 +74,22 @@ const INCOME_LABEL = /dividend|coupon|interest|distribution|dividende|coupon|int
 const TAX_LABEL = /prélèvements? (?:fiscaux|sociaux)|impôt|taxe/iu;
 
 /**
+ * A redemption leaving the envelope. `\b` keeps « rachat » out of the
+ * purchase words below, where it would otherwise read as `r-achat`.
+ */
+const REDEMPTION_LABEL = /\brachat|\bretrait|withdrawal/iu;
+
+/**
+ * A trade or a subscription inside the portfolio: an « ACHAT COMPTANT » buys a
+ * security with the account's cash, a « souscription » subscribes to a project
+ * the account lends to, and a « vente » brings the cash back. Money changes
+ * pocket, not envelope. Brokers and the imports record these as plain
+ * transactions, with no transfer to pair and often no security, so the words
+ * are the only thing that tells them from a redemption.
+ */
+const TRADE_LABEL = /\bachat|\bvente|cession|\bbuy\b|\bsell\b|souscription/iu;
+
+/**
  * What one transaction of an investment account is, the first rule that
  * answers winning: the owner's label, then the transfer Archant paired, then
  * the category, then the label's words and, last, the sign.
@@ -107,11 +123,23 @@ export function flowOf(input: FlowInput): PerformanceFlow {
 		}
 	}
 
+	if (REDEMPTION_LABEL.test(input.label)) {
+		return "withdrawal";
+	}
+
+	if (TRADE_LABEL.test(input.label)) {
+		return "internal";
+	}
+
 	if (amount > 0) {
 		return INCOME_LABEL.test(input.label) ? "income" : "contribution";
 	}
 
-	return TAX_LABEL.test(input.label) ? "tax" : "withdrawal";
+	// Last: an outflow with nothing to explain it stays in the portfolio. Reading
+	// it as a withdrawal would invent a gain of its size — the seven « ACHAT
+	// COMPTANT » lines of a PEA turned 94 377 € of purchases into a 93 821 €
+	// gain — while the opposite mistake only understates one.
+	return TAX_LABEL.test(input.label) ? "tax" : "internal";
 }
 
 export type Envelope = {
