@@ -45,6 +45,7 @@ import {
 } from "../services/holdings.ts";
 import { createImport, listImports } from "../services/imports.ts";
 import { loanPayoffChart, loanSchedule } from "../services/loans.ts";
+import { accountPerformance } from "../services/performance.ts";
 import { getPreferences } from "../services/preferences.ts";
 import { createSnapshot, dryRunSnapshot, listAccountSnapshots } from "../services/snapshots.ts";
 import { createTrade, listAccountTrades } from "../services/trades.ts";
@@ -182,6 +183,9 @@ export function accountsRoutes(deps: ImportDeps & BankConnectionDeps) {
 		)
 		.get("/:id/overview", async (c) =>
 			c.json({ data: await accountOverview(deps, c.req.param("id")) }, 200),
+		)
+		.get("/:id/performance", async (c) =>
+			c.json({ data: await accountPerformance(deps, c.req.param("id")) }, 200),
 		)
 		.get("/:id/payoff-chart", validated("query", balanceQuerySchema), async (c) =>
 			c.json({ data: await loanPayoffChart(deps, c.req.param("id"), c.req.valid("query")) }, 200),

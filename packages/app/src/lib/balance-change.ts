@@ -98,6 +98,27 @@ export function formatSignedPercent(percent: number): string {
 	return percentFormat.format(percent / 100).replace("-", "−");
 }
 
+const rateFormat = new Intl.NumberFormat(intlLocale, {
+	style: "percent",
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 2,
+});
+
+/** An annual rate from the API, unsigned, two decimals: `13,88 %`, `−0,42 %`. */
+export function formatRate(percent: number): string {
+	return rateFormat.format(percent / 100).replace("-", "−");
+}
+
+const yearsFormat = new Intl.NumberFormat(intlLocale, {
+	minimumFractionDigits: 1,
+	maximumFractionDigits: 1,
+});
+
+/** A span of years, one decimal: `1,7`. */
+export function formatYears(years: number): string {
+	return yearsFormat.format(years);
+}
+
 const tooltipDate = new Intl.DateTimeFormat(intlLocale, {
 	weekday: "long",
 	day: "numeric",

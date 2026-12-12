@@ -2,11 +2,14 @@ import type { OpeningAccount } from "@/components/OpeningBalanceSheet";
 import type { OpeningRow } from "@/components/SnapshotList";
 import type { SheetAccount } from "@/components/TransactionForm";
 import type { AccountDetailData } from "@/hooks/useAccount";
+import type { PerformanceData } from "@/hooks/useAccountPerformance";
 import type { HoldingsData, PositionData } from "@/hooks/useHoldings";
 import type { SnapshotData } from "@/hooks/useSnapshots";
 import type { TradeData } from "@/hooks/useTrades";
 import type { TransactionData } from "@/hooks/useTransactions";
 import type { PageParam } from "@/lib/page-search";
+import type { TFunction } from "i18next";
+import type { ReactNode } from "react";
 
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { ReceiptTextIcon, WalletIcon } from "lucide-react";
@@ -33,6 +36,7 @@ import { ImportDialog } from "@/components/ImportDialog";
 import { ImportHistory, ImportHistorySkeleton } from "@/components/ImportHistory";
 import { LazyBalanceChart } from "@/components/LazyBalanceChart";
 import { LazyLoanChart } from "@/components/LazyLoanChart";
+import { LazyPerformanceChart } from "@/components/LazyPerformanceChart";
 import { LoanOverview, LoanOverviewSkeleton } from "@/components/LoanOverview";
 import { LoanSchedule, LoanScheduleSkeleton } from "@/components/LoanSchedule";
 import { Money } from "@/components/Money";
@@ -57,10 +61,19 @@ import { TransactionSheet } from "@/components/TransactionSheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAccount } from "@/hooks/useAccount";
 import { useAccountOverview } from "@/hooks/useAccountOverview";
+import { useAccountPerformance } from "@/hooks/useAccountPerformance";
 import { useBalanceHistory } from "@/hooks/useBalanceHistory";
 import { useChartPeriod } from "@/hooks/useChartPeriod";
 import { pageCountOf, useClampPage } from "@/hooks/useClampPage";
@@ -75,7 +88,15 @@ import { useAccountTransactions } from "@/hooks/useTransactions";
 import { kindOf } from "@/lib/account-kinds";
 import { errorCodeOf } from "@/lib/api";
 import { addressText } from "@/lib/asset-details";
+import {
+	formatRate,
+	formatShortDate,
+	formatSignedMoney,
+	formatSignedPercent,
+	formatYears,
+} from "@/lib/balance-change";
 import { CHART_HEIGHTS, DEFAULT_CHART_HEIGHT } from "@/lib/chart-heights";
+import { formatMoney } from "@/lib/format-money";
 import { pageSearch } from "@/lib/page-search";
 import { loanPickerSelection } from "@/lib/periods";
 
@@ -86,6 +107,7 @@ const ACCOUNT_TABS = [
 	"schedule",
 	"positions",
 	"trades",
+	"performance",
 	"imports",
 ] as const;
 
@@ -374,6 +396,259 @@ function PositionsPanel({ holdings, onOpen }: PositionsPanelProps) {
 	);
 }
 
+type PerformancePanelProps = {
+	performance: ReturnType<typeof useAccountPerformance>;
+};
+
+/** One figure of the performance grid: a label, its value, and a hint after it. */
+function Figure({
+	label,
+	hint,
+	children,
+}: {
+	label: string;
+	hint?: string | undefined;
+	children: ReactNode;
+}) {
+	return (
+		<div className="flex flex-col gap-1 rounded-xl border p-3">
+			<dt className="text-xs text-muted-foreground">{label}</dt>
+			<dd className="flex items-baseline gap-1 text-lg font-medium tabular-nums">
+				{children}
+				{hint !== undefined && <span className="text-xs text-muted-foreground">{hint}</span>}
+			</dd>
+		</div>
+	);
+}
+
+/** What the fees cost: the total, its yearly pace, and the return it took. */
+function Fees({ fees, currency }: { fees: PerformanceData["fees"]; currency: string }) {
+	const { t } = useTranslation();
+
+	return (
+		<div className="flex flex-col gap-2 rounded-xl border p-4">
+			<h3 className="card-title">{t("performance.fees.title")}</h3>
+
+			{fees.total === 0 ? (
+				<p className="text-sm text-muted-foreground">{t("performance.fees.none")}</p>
+			) : (
+				<ul className="flex flex-col gap-1 text-sm">
+					<li>
+						<Money amount={fees.total} currency={currency} /> ·{" "}
+						{t("performance.fees.perYear", {
+							amount: formatMoney({ amount: fees.perYear, currency }),
+						})}
+						{fees.shareOfCapital !== null && (
+							<>
+								{" · "}
+								{t("performance.fees.share", { rate: formatRate(fees.shareOfCapital) })}
+							</>
+						)}
+					</li>
+					{fees.grossMwr !== null && fees.pointsLost !== null && (
+						<li className="text-muted-foreground">
+							{t("performance.fees.pointsLost", {
+								gross: formatRate(fees.grossMwr),
+								points: formatRate(fees.pointsLost),
+							})}
+						</li>
+					)}
+					<li className="text-muted-foreground">
+						{t("performance.fees.eurosLost", {
+							amount: formatMoney({ amount: fees.eurosLost, currency }),
+						})}
+					</li>
+				</ul>
+			)}
+
+			{fees.tax > 0 && (
+				<p className="text-sm text-muted-foreground">
+					{t("performance.fees.tax", { amount: formatMoney({ amount: fees.tax, currency }) })}
+				</p>
+			)}
+		</div>
+	);
+}
+
+/** One row per calendar year; a year whose close was never revalued says so. */
+function AnnualTable({ data }: { data: PerformanceData }) {
+	const { t } = useTranslation();
+	const unvalued = t("performance.annual.unvalued");
+
+	return (
+		<Table aria-label={t("performance.annual.label")}>
+			<TableHeader>
+				<TableRow>
+					<TableHead scope="col">{t("performance.annual.year")}</TableHead>
+					<TableHead scope="col" className="text-right">
+						{t("performance.annual.contributions")}
+					</TableHead>
+					<TableHead scope="col" className="text-right">
+						{t("performance.annual.withdrawals")}
+					</TableHead>
+					<TableHead scope="col" className="text-right">
+						{t("performance.annual.fees")}
+					</TableHead>
+					<TableHead scope="col" className="text-right">
+						{t("performance.annual.value")}
+					</TableHead>
+					<TableHead scope="col" className="text-right">
+						{t("performance.annual.gain")}
+					</TableHead>
+				</TableRow>
+			</TableHeader>
+			<TableBody>
+				{data.annual.map((row) => (
+					<TableRow key={row.year}>
+						<TableCell>{row.year}</TableCell>
+						<TableCell className="text-right">
+							<Money amount={row.contributions} currency={data.currency} />
+						</TableCell>
+						<TableCell className="text-right">
+							<Money amount={row.withdrawals} currency={data.currency} />
+						</TableCell>
+						<TableCell className="text-right">
+							<Money amount={row.fees} currency={data.currency} />
+						</TableCell>
+						<TableCell className="text-right">
+							{row.value === null ? (
+								<span className="text-muted-foreground">{unvalued}</span>
+							) : (
+								<Money amount={row.value} currency={data.currency} />
+							)}
+						</TableCell>
+						<TableCell className="text-right">
+							{row.gain === null ? (
+								<span className="text-muted-foreground">{unvalued}</span>
+							) : (
+								<Money amount={row.gain} currency={data.currency} plusSign />
+							)}
+						</TableCell>
+					</TableRow>
+				))}
+			</TableBody>
+		</Table>
+	);
+}
+
+/** What the balance was carried by over the period, in one sentence. */
+function coverageText(t: TFunction, data: PerformanceData): string {
+	switch (data.coverage.valuation) {
+		case "throughout":
+			return t("performance.coverage.valued", { date: formatShortDate(data.to) });
+		case "since":
+			return t("performance.coverage.since", {
+				since: formatShortDate(data.coverage.since ?? data.from),
+			});
+		default:
+			return t("performance.coverage.unvalued");
+	}
+}
+
+/**
+ * What the figures rest on: whether the balance was revalued, and the days that
+ * jumped without a movement behind them. Said plainly, because a broker's reset
+ * is the difference between a gain and a loss.
+ */
+function Coverage({ data }: { data: PerformanceData }) {
+	const { t } = useTranslation();
+	const last = data.coverage.anomalies.at(-1);
+
+	return (
+		<div className="flex flex-col gap-1 text-xs text-muted-foreground">
+			<p>{coverageText(t, data)}</p>
+			{last !== undefined && (
+				<p>
+					{t("performance.coverage.anomalies", {
+						count: data.coverage.anomalies.length,
+						date: formatShortDate(last.date),
+						amount: formatSignedMoney(last.change, data.currency),
+					})}
+				</p>
+			)}
+		</div>
+	);
+}
+
+/**
+ * Sure's « Performance »: what the account is worth against what was put into
+ * it, what it gained a year, and what the fees took. Every figure is the API's,
+ * computed on each read, so a transaction written since the last one shows.
+ */
+function PerformancePanel({ performance }: PerformancePanelProps) {
+	const { t } = useTranslation();
+	const data: PerformanceData | undefined = performance.data;
+
+	if (performance.isPending) {
+		return <Skeleton className="h-64 w-full" aria-hidden="true" />;
+	}
+
+	if (performance.isError) {
+		return <ListError error={performance.error} onRetry={() => void performance.refetch()} />;
+	}
+
+	if (data === undefined) {
+		return null;
+	}
+
+	if (
+		data.coverage.contributionCount === 0 &&
+		data.coverage.withdrawalCount === 0 &&
+		data.value === 0
+	) {
+		return <EmptyNote>{t("performance.empty")}</EmptyNote>;
+	}
+
+	return (
+		<div className="flex flex-col gap-4">
+			<dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+				<Figure label={t("performance.figures.value")}>
+					<Money amount={data.value} currency={data.currency} />
+				</Figure>
+				<Figure label={t("performance.figures.invested")}>
+					<Money amount={data.investedCapital} currency={data.currency} />
+				</Figure>
+				<Figure
+					label={t("performance.figures.gain")}
+					hint={data.gainPercent === null ? undefined : formatSignedPercent(data.gainPercent)}
+				>
+					<Money amount={data.gain} currency={data.currency} plusSign />
+				</Figure>
+				<Figure label={t("performance.figures.mwr")}>
+					{data.mwr === null ? t("performance.figures.none") : formatRate(data.mwr)}
+				</Figure>
+				<Figure label={t("performance.figures.twr")}>
+					{data.twr === null ? t("performance.figures.none") : formatRate(data.twr)}
+				</Figure>
+				<Figure label={t("performance.figures.averageYearlyGain")}>
+					<Money amount={data.averageYearlyGain} currency={data.currency} plusSign />
+				</Figure>
+			</dl>
+
+			<p className="text-sm text-muted-foreground">
+				{t("performance.span", {
+					count: Math.round(data.years * 10) / 10,
+					years: formatYears(data.years),
+					date: formatShortDate(data.from),
+				})}{" "}
+				{t("performance.flows", {
+					contributions: t("performance.coverage.contributions", {
+						count: data.coverage.contributionCount,
+					}),
+					withdrawals: t("performance.coverage.withdrawals", {
+						count: data.coverage.withdrawalCount,
+					}),
+				})}
+			</p>
+
+			<LazyPerformanceChart data={data} />
+			<Fees fees={data.fees} currency={data.currency} />
+			<AnnualTable data={data} />
+			<Coverage data={data} />
+		</div>
+	);
+}
+
 type OverviewPanelProps = {
 	account: AccountDetailData;
 	overview: ReturnType<typeof useAccountOverview>;
@@ -534,6 +809,9 @@ function AccountPage() {
 	const loan = account.data?.type === "loan";
 	// « Aperçu » shows on every loan, property and vehicle, as Sure's.
 	const overviewed = loan || account.data?.type === "property" || account.data?.type === "vehicle";
+	// « Performance » reads the flows and the valuations of a portfolio: it
+	// shows on an investment account alone.
+	const performed = account.data?.type === "investment";
 	const schedule = useLoanSchedule(accountId, loan);
 	// A failed read shows the tab too, so its error and retry are reachable.
 	const scheduled =
@@ -558,11 +836,13 @@ function AccountPage() {
 		(requestedTab === "trades" && account.data !== undefined && !tradesShown) ||
 		(requestedTab === "overview" && account.data !== undefined && !overviewed) ||
 		(requestedTab === "positions" && account.data !== undefined && !traded) ||
+		(requestedTab === "performance" && account.data !== undefined && !performed) ||
 		(requestedTab === "schedule" && account.data !== undefined && !scheduled)
 			? DEFAULT_TAB
 			: requestedTab;
 	// Read only while its tab is open.
 	const overview = useAccountOverview(accountId, overviewed && tab === "overview");
+	const performance = useAccountPerformance(accountId, performed && tab === "performance");
 	// Sure's page subtitle: a property's address, under its caption.
 	const address = account.data === undefined ? null : addressText(propertyDetailsOf(account.data));
 	// The sheet reads the position afresh, so a lock or a typed price shows at once.
@@ -778,6 +1058,11 @@ function AccountPage() {
 							{t("accountDetail.tabs.trades")}
 						</TabsTrigger>
 					)}
+					{performed && (
+						<TabsTrigger value="performance" className={FLAT_TAB}>
+							{t("accountDetail.tabs.performance")}
+						</TabsTrigger>
+					)}
 					<TabsTrigger value="imports" className={FLAT_TAB}>
 						{t("accountDetail.tabs.imports")}
 					</TabsTrigger>
@@ -835,6 +1120,11 @@ function AccountPage() {
 							onAdd={canWrite && tradable ? openNewTrade : null}
 							onOpen={canWrite ? (trade) => setTradeDialog({ open: true, trade }) : null}
 						/>
+					</TabsContent>
+				)}
+				{performed && (
+					<TabsContent value="performance">
+						<PerformancePanel performance={performance} />
 					</TabsContent>
 				)}
 				<TabsContent value="imports">

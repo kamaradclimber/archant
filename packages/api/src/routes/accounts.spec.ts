@@ -23,6 +23,7 @@ import {
 	buildApp,
 	car,
 	confirmedImport,
+	createCategory,
 	creditAgricole,
 	errorBody,
 	expense,
@@ -4063,6 +4064,208 @@ describe("GET /api/accounts/:id/schedule", () => {
 
 const overview = (accountId: string) =>
 	testClient(buildApp()).api.accounts[":id"].overview.$get({ param: { id: accountId } });
+
+const performance = (accountId: string) =>
+	testClient(buildApp()).api.accounts[":id"].performance.$get({ param: { id: accountId } });
+
+async function performanceOf(accountId: string) {
+	const response = await performance(accountId);
+
+	expect(response.status).toBe(200);
+
+	return (await response.json()).data;
+}
+
+/** The seeded « Frais bancaires », which the classification reads by name, or a new one. */
+async function feeCategory(): Promise<string> {
+	const { body } = await request("GET", "/api/categories");
+	const { data } = z
+		.object({ data: z.array(z.object({ id: z.string(), name: z.string() })) })
+		.parse(body);
+	const existing = data.find((row) => row.name === "Frais bancaires");
+
+	return existing?.id ?? (await createCategory("Frais bancaires")).id;
+}
+
+/**
+ * A PEA of twenty months: 1 000 € in, revalued to 1 150 € then to 1 250 €, and
+ * a 50 € custody fee between the two, categorised as the household files fees.
+ * Every date stays before the spec's own clock, 21 September 2026.
+ */
+async function valuedPea() {
+	const account = await openAccount({ ...pea, openingBalance: "0", openingDate: "2025-01-01" });
+
+	await postTransaction(account.id, { date: "2025-01-02", label: "Versement", amount: "1 000,00" });
+	await postSnapshot(account.id, { date: "2025-12-31", balance: "1 150,00" });
+	await postSnapshot(account.id, { date: "2026-09-15", balance: "1 250,00" });
+	await postTransaction(account.id, {
+		date: "2026-06-30",
+		label: "Frais de tenue de compte",
+		amount: "-50,00",
+	});
+	const fee = (await transactionsOf(account.id)).items.find(
+		(item) => item.label === "Frais de tenue de compte",
+	);
+
+	expect(
+		(await request("PATCH", `/api/transactions/${fee?.id}`, { categoryId: await feeCategory() }))
+			.status,
+	).toBe(200);
+
+	return account;
+}
+
+describe("GET /api/accounts/:id/performance", () => {
+	it("reads twenty months of one PEA: what went in, what it is worth, what the fee took", async () => {
+		const account = await valuedPea();
+
+		const data = await performanceOf(account.id);
+
+		expect(data).toMatchObject({
+			accountId: account.id,
+			currency: "EUR",
+			from: "2025-01-01",
+			to: "2026-09-21",
+			value: 125_000,
+			investedCapital: 100_000,
+			gain: 25_000,
+			gainPercent: 25,
+			// 100 000 € becoming 125 000 € over 627 days: 13,88 % a year.
+			mwr: 13.88,
+			averageYearlyGain: 14_540,
+		});
+		// One contribution and no fee added back: both rates measure the same
+		// span here, so they answer the same number.
+		expect(data.twr).toBe(data.mwr);
+		expect(data.years).toBeCloseTo(1.719, 3);
+		expect(data.fees).toMatchObject({ total: 5_000, perYear: 2_908, tax: 0 });
+		expect(data.coverage).toMatchObject({
+			// The opening anchor is no valuation, and the first snapshot came
+			// eleven months in: the balance counts its flows until then.
+			valuation: "since",
+			since: "2025-12-31",
+			contributionCount: 1,
+			withdrawalCount: 0,
+			anomalies: [],
+		});
+	});
+
+	it("spreads the years: 15 000 € gained in 2025, 10 000 € in 2026 after the fee", async () => {
+		const account = await valuedPea();
+
+		const { annual } = await performanceOf(account.id);
+
+		expect(annual).toEqual([
+			{ year: 2025, contributions: 100_000, withdrawals: 0, fees: 0, value: 115_000, gain: 15_000 },
+			{ year: 2026, contributions: 0, withdrawals: 0, fees: 5_000, value: 125_000, gain: 10_000 },
+		]);
+	});
+
+	it("reads the fees as points and euros the account would have kept", async () => {
+		const account = await valuedPea();
+
+		const data = await performanceOf(account.id);
+
+		expect(data.mwr).not.toBeNull();
+		expect(data.fees.grossMwr).toBeGreaterThan(data.mwr ?? 0);
+		expect(data.fees.pointsLost).toBeCloseTo((data.fees.grossMwr ?? 0) - (data.mwr ?? 0), 2);
+		// The 50 € fee, compounded at the gross rate to the last day.
+		expect(data.fees.eurosLost).toBeGreaterThanOrEqual(5_000);
+		expect(data.fees.eurosLost).toBeLessThan(6_000);
+		expect(data.fees.shareOfCapital).toBeGreaterThan(0);
+	});
+
+	it("charts what was put in against what it was worth, day by day", async () => {
+		const account = await valuedPea();
+
+		const { points } = await performanceOf(account.id);
+
+		expect(points.at(0)).toEqual({ date: "2025-01-01", value: 0, invested: 0 });
+		expect(points[1]).toEqual({ date: "2025-01-02", value: 100_000, invested: 100_000 });
+		expect(points.at(-1)).toEqual({ date: "2026-09-21", value: 125_000, invested: 100_000 });
+	});
+
+	it("withholds the time-weighted rate when the last valuation is older than a quarter", async () => {
+		const account = await openAccount({ ...pea, openingBalance: "0", openingDate: "2025-01-01" });
+		await postTransaction(account.id, {
+			date: "2025-01-02",
+			label: "Versement",
+			amount: "1 000,00",
+		});
+		await postSnapshot(account.id, { date: "2025-12-31", balance: "1 150,00" });
+
+		const data = await performanceOf(account.id);
+
+		// The money-weighted rate still answers: it needs the flows and today's
+		// value, not what the account was worth in between.
+		expect(data.mwr).not.toBeNull();
+		expect(data.twr).toBeNull();
+		// Past the grace period, nothing states the balance any more.
+		expect(data.coverage).toMatchObject({ valuation: "none", since: null });
+		// The last close was never revalued, so the year is credited with no gain
+		// it cannot show.
+		expect(data.annual.at(-1)).toMatchObject({ year: 2026, value: null, gain: null });
+	});
+
+	it("reports a balance that jumped without a flow rather than smoothing it", async () => {
+		const account = await openAccount({ ...pea, openingBalance: "0", openingDate: "2025-01-01" });
+		await postTransaction(account.id, {
+			date: "2025-01-02",
+			label: "Versement",
+			amount: "1 000,00",
+		});
+		await postSnapshot(account.id, { date: "2026-06-30", balance: "1 000,00" });
+
+		expect((await performanceOf(account.id)).coverage.anomalies).toEqual([]);
+
+		// A revaluation that adds 400 € with nothing paid in is the kind of jump
+		// a broker's reset makes, and it is named rather than read as a gain.
+		await postSnapshot(account.id, { date: "2026-09-15", balance: "1 400,00" });
+
+		expect((await performanceOf(account.id)).coverage.anomalies).toEqual([
+			{ date: "2026-09-15", change: 40_000 },
+		]);
+	});
+
+	it("reads an account nothing was put into without inventing a rate", async () => {
+		const account = await openAccount({ ...pea, openingBalance: "0" });
+
+		const data = await performanceOf(account.id);
+
+		expect(data).toMatchObject({ investedCapital: 0, gain: 0, mwr: null, twr: null });
+		expect(data.coverage).toMatchObject({
+			valuation: "none",
+			since: null,
+			contributionCount: 0,
+		});
+	});
+
+	it("counts the opening balance as capital, not as a gain", async () => {
+		const account = await openAccount({
+			...pea,
+			openingBalance: "25 000,00",
+			openingDate: "2025-01-01",
+		});
+
+		const data = await performanceOf(account.id);
+
+		expect(data.investedCapital).toBe(2_500_000);
+		expect(data.gain).toBe(0);
+	});
+
+	it("answers a guest NOT_FOUND on an account that is not theirs, its figures never read", async () => {
+		const account = await valuedPea();
+		const logger = createLogger("silent");
+		const guestAuth = createTestAuth(temp.db, logger);
+		const cookie = await addTestUser(buildTestApp(temp.db, logger, guestAuth), guestAuth);
+		const guest = withSession(buildTestApp(temp.db, logger, guestAuth), cookie);
+
+		const refused = await guest.request(`/api/accounts/${account.id}/performance`);
+
+		expect(refused.status).toBe(404);
+		expect(errorBody.parse(await refused.json()).error.code).toBe("NOT_FOUND");
+	});
+});
 
 async function overviewOf(accountId: string) {
 	const response = await overview(accountId);

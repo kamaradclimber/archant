@@ -395,7 +395,8 @@
 			"trades": "Trades",
 			"positions": "Holdings",
 			"schedule": "Schedule",
-			"imports": "Imports"
+			"imports": "Imports",
+			"performance": "Performance"
 		}
 	},
 	"loanDetails": {
@@ -1380,6 +1381,56 @@
 			"confirmDescription": "This action cannot be undone.",
 			"confirm": "Confirm",
 			"success": "Holding deleted"
+		}
+	},
+	"performance": {
+		"empty": "Nothing has moved on this account yet.",
+		"span_one": "{{years}} year of history since {{date}},",
+		"span_other": "{{years}} years of history since {{date}},",
+		"flows": "{{contributions}} and {{withdrawals}}.",
+		"chart": {
+			"label": "Value and invested capital",
+			"value": "Value",
+			"invested": "Invested capital"
+		},
+		"figures": {
+			"value": "Current value",
+			"invested": "Invested capital",
+			"gain": "Gain",
+			"averageYearlyGain": "Average gain a year",
+			"mwr": "Return on your money",
+			"twr": "Portfolio return",
+			"none": "—"
+		},
+		"fees": {
+			"title": "Fees",
+			"none": "No fee was recorded on this account.",
+			"perYear": "{{amount}} a year",
+			"share": "{{rate}} of the average capital",
+			"pointsLost": "The portfolio earned {{gross}} before fees: they cost {{points}} of return a year.",
+			"eurosLost": "Without them, the value would be {{amount}}.",
+			"tax": "Tax on the way out: {{amount}}"
+		},
+		"annual": {
+			"label": "Per year",
+			"year": "Year",
+			"contributions": "Contributions",
+			"withdrawals": "Withdrawals",
+			"fees": "Fees",
+			"value": "Value",
+			"gain": "Gain",
+			"unvalued": "not valued"
+		},
+		"coverage": {
+			"valued": "Valuations recorded up to {{date}}: the returns read the portfolio's own value.",
+			"unvalued": "The history is not valued: the balance only moves on transactions. The yearly return still holds, but it credits every gain to the end, and no year can be broken down.",
+			"anomalies_one": "One day moved by more than 20 % with no transaction: {{date}}, {{amount}}.",
+			"anomalies_other": "{{count}} days moved by more than 20 % with no transaction, the last on {{date}}, {{amount}}.",
+			"contributions_one": "one contribution",
+			"contributions_other": "{{count}} contributions",
+			"withdrawals_one": "no withdrawal",
+			"withdrawals_other": "{{count}} withdrawals",
+			"since": "Valued from {{since}}: before that, the balance only counted the contributions and the fees."
 		}
 	},
 	"imports": {
@@ -3622,7 +3673,6 @@
 			}
 		}
 	},
-
 	"assistants": {
 		"title": "AI assistants",
 		"description": "Let Claude Code, VS Code or Cursor read your accounts and, if you allow it, categorize your transactions. Each assistant connects with your consent and disconnects in one click.",

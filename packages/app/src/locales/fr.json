@@ -395,7 +395,8 @@
 			"trades": "Ordres",
 			"positions": "Positions",
 			"schedule": "Échéancier",
-			"imports": "Imports"
+			"imports": "Imports",
+			"performance": "Performance"
 		}
 	},
 	"loanDetails": {
@@ -1380,6 +1381,56 @@
 			"confirmDescription": "Cette action ne peut pas être annulée.",
 			"confirm": "Confirmer",
 			"success": "Position supprimée"
+		}
+	},
+	"performance": {
+		"empty": "Aucun mouvement sur ce compte pour le moment.",
+		"span_one": "{{years}} an d'historique depuis le {{date}},",
+		"span_other": "{{years}} ans d'historique depuis le {{date}},",
+		"flows": "{{contributions}} et {{withdrawals}}.",
+		"chart": {
+			"label": "Valeur et capital investi",
+			"value": "Valeur",
+			"invested": "Capital investi"
+		},
+		"figures": {
+			"value": "Valeur actuelle",
+			"invested": "Capital investi",
+			"gain": "Plus-value",
+			"averageYearlyGain": "Gain moyen par an",
+			"mwr": "Rendement de votre argent",
+			"twr": "Rendement du portefeuille",
+			"none": "—"
+		},
+		"fees": {
+			"title": "Frais",
+			"none": "Aucun frais enregistré sur ce compte.",
+			"perYear": "soit {{amount}} par an",
+			"share": "{{rate}} du capital moyen",
+			"pointsLost": "Le portefeuille a rapporté {{gross}} avant frais : ils coûtent {{points}} de rendement par an.",
+			"eurosLost": "Sans eux, la valeur serait de {{amount}}.",
+			"tax": "Fiscalité à la sortie : {{amount}}"
+		},
+		"annual": {
+			"label": "Par année",
+			"year": "Année",
+			"contributions": "Versements",
+			"withdrawals": "Retraits",
+			"fees": "Frais",
+			"value": "Valeur",
+			"gain": "+/- value",
+			"unvalued": "non valorisé"
+		},
+		"coverage": {
+			"valued": "Valorisations relevées jusqu'au {{date}} : les rendements portent sur la valeur réelle du portefeuille.",
+			"unvalued": "L'historique n'est pas valorisé : le solde ne bouge qu'aux opérations. Le rendement annualisé reste juste, mais il attribue tout le gain à la fin, et aucune année ne peut être détaillée.",
+			"anomalies_one": "Un jour a bougé de plus de 20 % sans opération : le {{date}}, {{amount}}.",
+			"anomalies_other": "{{count}} jours ont bougé de plus de 20 % sans opération, le dernier le {{date}}, {{amount}}.",
+			"contributions_one": "un versement",
+			"contributions_other": "{{count}} versements",
+			"withdrawals_one": "aucun retrait",
+			"withdrawals_other": "{{count}} retraits",
+			"since": "Valorisé depuis le {{since}} : avant, le solde ne comptait que les versements et les frais."
 		}
 	},
 	"imports": {
@@ -3622,7 +3673,6 @@
 			}
 		}
 	},
-
 	"assistants": {
 		"title": "Assistants IA",
 		"description": "Laissez Claude Code, VS Code ou Cursor lire vos comptes et, si vous l'autorisez, classer vos opérations. Chaque assistant se connecte avec votre accord et se déconnecte d'un clic.",

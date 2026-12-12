@@ -34,6 +34,11 @@ export const queryKeys = {
 		 */
 		holdings: (id: string) => ["accounts", "detail", id, "holdings"] as const,
 		/**
+		 * Under `detail(id)` too: it is computed from the balances and the
+		 * transactions, so every write that moves either refreshes it.
+		 */
+		performance: (id: string) => ["accounts", "detail", id, "performance"] as const,
+		/**
 		 * Under `detail(id)` too: saving a loan's terms invalidates the
 		 * account, and the schedule is computed from them.
 		 */
