@@ -1397,9 +1397,8 @@
 			"value": "Valeur actuelle",
 			"invested": "Capital investi",
 			"gain": "Plus-value",
-			"averageYearlyGain": "Gain moyen par an",
-			"mwr": "Rendement de votre argent",
-			"twr": "Rendement du portefeuille",
+			"mwr": "Rendement annuel de votre argent, frais déduits",
+			"twr": "Rendement annuel du portefeuille, frais déduits",
 			"none": "—"
 		},
 		"fees": {

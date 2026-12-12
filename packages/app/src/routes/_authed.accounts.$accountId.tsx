@@ -628,13 +628,6 @@ function PerformancePanel({ performance }: PerformancePanelProps) {
 				<Figure label={t("performance.figures.twr")}>
 					{data.twr === null ? t("performance.figures.none") : formatRate(data.twr)}
 				</Figure>
-				<Figure label={t("performance.figures.averageYearlyGain")}>
-					{data.averageYearlyGain === null ? (
-						t("performance.figures.none")
-					) : (
-						<Money amount={data.averageYearlyGain} currency={data.currency} plusSign />
-					)}
-				</Figure>
 			</dl>
 
 			<p className="text-sm text-muted-foreground">

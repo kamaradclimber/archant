@@ -1397,9 +1397,8 @@
 			"value": "Current value",
 			"invested": "Invested capital",
 			"gain": "Gain",
-			"averageYearlyGain": "Average gain a year",
-			"mwr": "Return on your money",
-			"twr": "Portfolio return",
+			"mwr": "Yearly return on your money, fees deducted",
+			"twr": "Yearly return of the portfolio, fees deducted",
 			"none": "—"
 		},
 		"fees": {

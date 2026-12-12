@@ -4132,7 +4132,6 @@ describe("GET /api/accounts/:id/performance", () => {
 			gainPercent: 25,
 			// 100 000 € becoming 125 000 € over 627 days: 13,88 % a year.
 			mwr: 13.88,
-			averageYearlyGain: 14_540,
 		});
 		// One contribution and no fee added back: both rates measure the same
 		// span here, so they answer the same number.
@@ -4240,7 +4239,6 @@ describe("GET /api/accounts/:id/performance", () => {
 			investedCapital: 0,
 			gain: null,
 			gainPercent: null,
-			averageYearlyGain: null,
 			value: 90_000,
 			mwr: null,
 			twr: null,

@@ -96,10 +96,8 @@ export type AccountPerformanceData = {
 	gainPercent: number | null;
 	/** The annual rate the household's money earned, fees taken. */
 	mwr: number | null;
-	/** The annual rate the portfolio itself earned; `null` when no valuation carries it. */
+	/** The annual rate the portfolio itself earned, fees taken; `null` when no valuation carries it. */
 	twr: number | null;
-	/** The gain spread evenly over the span; `null` with no gain to spread. */
-	averageYearlyGain: MinorUnits | null;
 	fees: PerformanceFees;
 	coverage: PerformanceCoverage;
 	annual: PerformanceYear[];
@@ -202,7 +200,6 @@ export async function accountPerformance(
 			envelope.contributionCount > 0 && valuedOn(valuations, to)
 				? timeWeightedReturn(points, envelope.external)
 				: null,
-		averageYearlyGain: gain === null || years <= 0 ? null : toMinorUnits(Math.round(gain / years)),
 		fees: {
 			total: feesPaid,
 			perYear: toMinorUnits(years <= 0 ? 0 : Math.round(feesPaid / years)),

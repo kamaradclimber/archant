@@ -40,9 +40,10 @@ test("« Performance » reads what went in, what the account is worth and how th
 		await expect(panel(page)).toContainText("Capital investi");
 		await expect(panel(page)).toContainText(euros(100_000));
 		await expect(panel(page)).toContainText(euros(25_000));
-		// The gain of 250 € over one contribution: a positive yearly rate.
-		await expect(panel(page)).toContainText("Rendement de votre argent");
-		await expect(panel(page)).toContainText("Rendement du portefeuille");
+		// Two yearly rates, both after fees, and no « gain moyen par an ».
+		await expect(panel(page)).toContainText("Rendement annuel de votre argent, frais déduits");
+		await expect(panel(page)).toContainText("Rendement annuel du portefeuille, frais déduits");
+		await expect(panel(page)).not.toContainText("Gain moyen par an");
 	});
 
 	await test.step("no fee was recorded, and the tab says so rather than showing zeroes", async () => {
