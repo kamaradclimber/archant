@@ -1400,7 +1400,10 @@
 			"mwr": "Yearly return on your money, fees deducted",
 			"twr": "Yearly return of the portfolio, fees deducted",
 			"none": "—",
-			"investedNote": "{{contributions}} paid in − {{withdrawals}} withdrawn"
+			"investedNote": "{{contributions}} paid in − {{withdrawals}} withdrawn",
+			"mwrNote": "according to when you paid in and withdrew",
+			"twrNote": "independent of your contributions, to compare with an index",
+			"unreliable": "not computable: the valuations contradict the movements"
 		},
 		"fees": {
 			"title": "Fees",

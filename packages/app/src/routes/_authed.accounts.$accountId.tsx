@@ -607,6 +607,10 @@ function PerformancePanel({ performance }: PerformancePanelProps) {
 		return <EmptyNote>{t("performance.empty")}</EmptyNote>;
 	}
 
+	// A series whose valuations contradict the movements cannot carry a chained
+	// rate: the figure says why instead of showing one.
+	const unreliable = data.coverage.anomalies.length > 0;
+
 	return (
 		<div className="flex flex-col gap-4">
 			<dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -632,11 +636,14 @@ function PerformancePanel({ performance }: PerformancePanelProps) {
 						<Money amount={data.gain} currency={data.currency} plusSign />
 					)}
 				</Figure>
-				<Figure label={t("performance.figures.mwr")}>
+				<Figure label={t("performance.figures.mwr")} note={t("performance.figures.mwrNote")}>
 					{data.mwr === null ? t("performance.figures.none") : formatRate(data.mwr)}
 				</Figure>
-				<Figure label={t("performance.figures.twr")}>
-					{data.twr === null ? t("performance.figures.none") : formatRate(data.twr)}
+				<Figure
+					label={t("performance.figures.twr")}
+					note={unreliable ? t("performance.figures.unreliable") : t("performance.figures.twrNote")}
+				>
+					{data.twr === null || unreliable ? t("performance.figures.none") : formatRate(data.twr)}
 				</Figure>
 			</dl>
 

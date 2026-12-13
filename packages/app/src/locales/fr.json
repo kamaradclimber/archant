@@ -1400,7 +1400,10 @@
 			"mwr": "Rendement annuel de votre argent, frais déduits",
 			"twr": "Rendement annuel du portefeuille, frais déduits",
 			"none": "—",
-			"investedNote": "{{contributions}} versés − {{withdrawals}} retirés"
+			"investedNote": "{{contributions}} versés − {{withdrawals}} retirés",
+			"mwrNote": "selon la date de vos versements et retraits",
+			"twrNote": "indépendant de vos versements, à comparer à un indice",
+			"unreliable": "non calculable : les valorisations contredisent les mouvements"
 		},
 		"fees": {
 			"title": "Frais",
