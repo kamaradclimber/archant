@@ -4,6 +4,7 @@ import type { CashFlow, FlowInput } from "../domain/performance/flows.ts";
 import type { Anomaly, ValuationCoverage, ValuationHistory } from "../domain/performance/twr.ts";
 import type { ServiceDeps } from "./deps.ts";
 
+import { holdsSecurities } from "@archant/data/account-types";
 import type { MinorUnits } from "@archant/data/money";
 import { toMinorUnits } from "@archant/data/money";
 
@@ -135,9 +136,10 @@ export async function accountPerformance(
 	const account = await getAccount(deps, accountId);
 	const start = await historyStartOf(deps.db, accountId, account.openingDate);
 	const to = maxDate(start, today(deps.timeZone));
+	const securities = holdsSecurities(account.type);
 	const [points, read, tradeFees, opening, stated, held] = await Promise.all([
 		balancesBetween(deps, accountId, start, to),
-		performanceMovements(deps, accountId, start, to),
+		performanceMovements(deps, accountId, start, to, securities),
 		performanceTradeFees(deps, accountId, start, to),
 		openingAnchorOf(deps, accountId),
 		accountValuationDays(deps, accountId, start, to),
@@ -153,6 +155,7 @@ export async function accountPerformance(
 					{
 						date: maxDate(opening.date, start),
 						amount: opening.balance,
+						holdsSecurities: securities,
 						investmentActivityLabel: null,
 						transferKind: null,
 						categoryName: null,

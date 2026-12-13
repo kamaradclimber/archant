@@ -19,6 +19,13 @@ export type CashFlow = { date: IsoDate; amount: MinorUnits };
 
 export type FlowInput = {
 	amount: MinorUnits;
+	/**
+	 * Whether the account holds securities (AD-22). It decides what an
+	 * unexplained outflow is: a purchase, whose cash becomes a holding, on an
+	 * investment account; money leaving the account on a livret, which has
+	 * nothing to buy.
+	 */
+	holdsSecurities: boolean;
 	/** The owner's own label, which wins over every guess below. */
 	investmentActivityLabel: ActivityLabel | null;
 	/** The kind of the transfer this transaction is one side of, if any. */
@@ -140,11 +147,16 @@ export function flowOf(input: FlowInput): PerformanceFlow {
 		return INCOME_LABEL.test(input.label) ? "income" : "contribution";
 	}
 
-	// Last: an outflow with nothing to explain it stays in the portfolio. Reading
-	// it as a withdrawal would invent a gain of its size — the seven « ACHAT
-	// COMPTANT » lines of a PEA turned 94 377 € of purchases into a 93 821 €
-	// gain — while the opposite mistake only understates one.
-	return TAX_LABEL.test(input.label) ? "tax" : "internal";
+	if (TAX_LABEL.test(input.label)) {
+		return "tax";
+	}
+
+	// Last: an outflow with nothing to explain it. On an investment account it
+	// stays in the portfolio — reading a purchase as a withdrawal would invent a
+	// gain of its size, as the seven « ACHAT COMPTANT » lines of a PEA turned
+	// 94 377 € of purchases into a 93 821 € gain. A livret has nothing to buy,
+	// so there the money left the account.
+	return input.holdsSecurities ? "internal" : "withdrawal";
 }
 
 export type Envelope = {

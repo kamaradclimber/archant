@@ -10,6 +10,7 @@ import { envelopeOf, flowOf, flowsByDay } from "./flows.ts";
 function movement(overrides: Partial<FlowInput> = {}): FlowInput {
 	return {
 		amount: toMinorUnits(-10_000),
+		holdsSecurities: true,
 		investmentActivityLabel: null,
 		transferKind: null,
 		categoryName: null,
@@ -140,6 +141,20 @@ describe("flowOf", () => {
 		// withdrawals, they offset its contributions and its whole value became a
 		// gain of 93 821 €.
 		expect(flowOf(movement({ amount: toMinorUnits(-2_004_402), label: "" }))).toBe("internal");
+	});
+
+	it("reads the same outflow on a livret as money leaving, which has nothing to buy", () => {
+		// A money-market fund's « Transfert sortant » went to a bank account; the
+		// app had no counterpart to pair it with.
+		const livret = {
+			amount: toMinorUnits(-3_000_000),
+			label: "Transfert sortant",
+			holdsSecurities: false,
+		};
+
+		expect(flowOf(movement(livret))).toBe("withdrawal");
+		// Its incoming twin is still money arriving.
+		expect(flowOf(movement({ ...livret, amount: toMinorUnits(3_000_509) }))).toBe("contribution");
 	});
 
 	it("does not read a label that merely mentions a rate as income", () => {

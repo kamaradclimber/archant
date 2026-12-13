@@ -30,6 +30,7 @@ export async function performanceMovements(
 	accountId: string,
 	from: IsoDate,
 	to: IsoDate,
+	holdsSecurities: boolean,
 ): Promise<PerformanceMovement[]> {
 	const rows = await deps.db
 		.select({
@@ -66,6 +67,7 @@ export async function performanceMovements(
 	return rows.map((row) => ({
 		date: row.date,
 		amount: toMinorUnits(row.amount),
+		holdsSecurities,
 		investmentActivityLabel: row.investmentActivityLabel,
 		transferKind: row.asInflowKind ?? row.asOutflowKind,
 		categoryName: row.categoryName,
