@@ -62,15 +62,20 @@ const FEE_CATEGORIES: ReadonlySet<string> = new Set(["Frais bancaires", "Fees"])
 const TAX_CATEGORIES: ReadonlySet<string> = new Set(["Impôts et taxes", "Taxes"]);
 
 /**
- * The words a broker or an import puts in a label for money the portfolio
+ * The words a bank, a broker or an import puts in a label for money the account
  * earned, or for a levy it paid on the way out. No field carries either: the
  * activity label would, and is null until the owner or a rule sets it, so an
  * amount that arrives without one is read here rather than counted as a
  * contribution — which would inflate the invested capital by the dividend — or
  * as a withdrawal, which would make the household look as if it had received
  * the tax.
+ *
+ * A livret's interest says « *INTER.BRUTS » or « INTERETS CREDITEURS » and a
+ * money-market fund's « Rendement »; `\binter` keeps « virement interne » out,
+ * whose money crosses the account's border like any other transfer.
  */
-const INCOME_LABEL = /dividend|coupon|interest|distribution|dividende|coupon|intérêt/iu;
+const INCOME_LABEL =
+	/dividend|coupon|interest|distribution|dividende|intérêt|\binter(?:\.|ets)|rendement/iu;
 const TAX_LABEL = /prélèvements? (?:fiscaux|sociaux)|impôt|taxe/iu;
 
 /**

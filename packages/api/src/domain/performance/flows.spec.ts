@@ -90,6 +90,24 @@ describe("flowOf", () => {
 		expect(flowOf(movement({ amount: toMinorUnits(1_411), label: "Dividend" }))).toBe("income");
 	});
 
+	it.each([
+		"*INTER.BRUTS 31/12/23",
+		"INTERETS CREDITEURS DE L'ANNEE TAUX 3",
+		"Interets Crediteurs De L'annee",
+		"INTÉRÊTS REÇUS BRUTS 3.6 RETENUE",
+		"Rendement (#FR001400ODL1)",
+	])("reads the interest a bank or a fund pays as income: %j", (label) => {
+		expect(flowOf(movement({ amount: toMinorUnits(433_09), label }))).toBe("income");
+	});
+
+	it("keeps a transfer the label calls « interne » a contribution, not interest", () => {
+		expect(
+			flowOf(
+				movement({ amount: toMinorUnits(1_800_000), label: "Virement interne depuis BOURSORAMA" }),
+			),
+		).toBe("contribution");
+	});
+
 	it("reads what is left by its sign: a premium landing is a contribution", () => {
 		expect(
 			flowOf(movement({ amount: toMinorUnits(30_000), label: "prelevement (#80020988)" })),

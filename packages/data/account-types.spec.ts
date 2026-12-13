@@ -20,6 +20,7 @@ import {
 	propertyDetailsOf,
 	supportsDefault,
 	supportsTrades,
+	tracksPerformance,
 	vehicleDetailsOf,
 } from "./account-types.ts";
 import { toMinorUnits } from "./money.ts";
@@ -220,6 +221,18 @@ describe("tax-advantaged accounts", () => {
 describe("trades and holdings", () => {
 	it("hold securities on an investment or a crypto account, Sure's `Investment || Crypto`", () => {
 		expect(ACCOUNT_TYPE_IDS.filter(holdsSecurities)).toEqual(["investment", "crypto"]);
+	});
+
+	it("read a performance on every investment account and the depositories that grow", () => {
+		expect(tracksPerformance({ type: "investment", subtype: "pea" })).toBe(true);
+		expect(tracksPerformance({ type: "investment", subtype: null })).toBe(true);
+		expect(tracksPerformance({ type: "depository", subtype: "savings" })).toBe(true);
+		expect(tracksPerformance({ type: "depository", subtype: "money_market" })).toBe(true);
+		// A checking account earns nothing: its flows are the household's spending.
+		expect(tracksPerformance({ type: "depository", subtype: "checking" })).toBe(false);
+		expect(tracksPerformance({ type: "depository", subtype: null })).toBe(false);
+		expect(tracksPerformance({ type: "credit_card", subtype: null })).toBe(false);
+		expect(tracksPerformance({ type: "loan", subtype: "mortgage" })).toBe(false);
 	});
 
 	it("take new trades on any investment account and a crypto exchange, as Sure's `supports_trades?`", () => {

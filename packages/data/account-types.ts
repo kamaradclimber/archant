@@ -242,6 +242,21 @@ export function supportsTrades(account: { type: AccountType; subtype: string | n
 }
 
 /**
+ * Whether the « Performance » tab reads an account: every investment one, and
+ * the depository accounts meant to grow — a livret that earns its rate, a
+ * money-market fund. A checking account is left out: it earns nothing, and its
+ * flows are the household's spending, which the tab would read as an
+ * investment's contributions.
+ */
+export function tracksPerformance(account: { type: AccountType; subtype: string | null }): boolean {
+	return (
+		account.type === "investment" ||
+		(account.type === "depository" &&
+			(account.subtype === "savings" || account.subtype === "money_market"))
+	);
+}
+
+/**
  * Whether an account type can be a user's default for new transactions, as
  * Sure's `supports_default?`: the « Par défaut » caption shows only on these.
  */

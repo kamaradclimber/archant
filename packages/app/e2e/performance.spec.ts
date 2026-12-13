@@ -79,7 +79,7 @@ test("« Performance » reads what went in, what the account is worth and how th
 	});
 });
 
-test("a deposited account has no « Performance » tab, as nothing in it is priced", async ({
+test("a checking account has no « Performance » tab, its flows being spending", async ({
 	page,
 	api,
 }) => {
@@ -96,3 +96,26 @@ test("a deposited account has no « Performance » tab, as nothing in it is pric
 	);
 	await expect(tab(page)).toHaveCount(0);
 });
+
+// A livret and a money-market fund grow by their rate, so the tab reads them
+// like an investment: one test per kind, generated outside any test body.
+for (const { kind, name } of [
+	{ kind: "savings" as const, name: "Livret A" },
+	{ kind: "money_market" as const, name: "Fonds monétaire" },
+]) {
+	test(`a ${name} has one`, async ({ page, api }) => {
+		const account = await api.openAccount({
+			name: uniqueName(name),
+			kind,
+			openingBalance: "1 000,00",
+			openingDate: daysAgo(200),
+		});
+
+		await page.goto(`/accounts/${account.id}?tab=performance`);
+
+		await expect(tab(page)).toHaveAttribute("aria-selected", "true");
+		// The opening balance is its capital, so the tab reads a real gain.
+		await expect(panel(page)).toContainText("Apports, nets des retraits");
+		await expect(panel(page)).toContainText(euros(100_000));
+	});
+}

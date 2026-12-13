@@ -21,6 +21,7 @@ import {
 	holdsSecurities,
 	propertyDetailsOf,
 	supportsTrades,
+	tracksPerformance,
 	vehicleDetailsOf,
 } from "@archant/data/account-types";
 import { isCurrencyCode } from "@archant/data/money";
@@ -831,9 +832,9 @@ function AccountPage() {
 	const loan = account.data?.type === "loan";
 	// « Aperçu » shows on every loan, property and vehicle, as Sure's.
 	const overviewed = loan || account.data?.type === "property" || account.data?.type === "vehicle";
-	// « Performance » reads the flows and the valuations of a portfolio: it
-	// shows on an investment account alone.
-	const performed = account.data?.type === "investment";
+	// « Performance » reads the flows and the valuations of what grows: an
+	// investment account, or a livret or money-market fund.
+	const performed = account.data !== undefined && tracksPerformance(account.data);
 	const schedule = useLoanSchedule(accountId, loan);
 	// A failed read shows the tab too, so its error and retry are reachable.
 	const scheduled =
