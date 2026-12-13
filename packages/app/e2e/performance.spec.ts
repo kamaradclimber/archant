@@ -37,8 +37,10 @@ test("« Performance » reads what went in, what the account is worth and how th
 	await test.step("the four amounts and the two rates", async () => {
 		await expect(panel(page)).toContainText("Valeur actuelle");
 		await expect(panel(page)).toContainText(euros(125_000));
-		await expect(panel(page)).toContainText("Capital investi");
+		// Net of the withdrawals, and the arithmetic under it.
+		await expect(panel(page)).toContainText("Apports nets des retraits");
 		await expect(panel(page)).toContainText(euros(100_000));
+		await expect(panel(page)).toContainText(`${euros(100_000)} versés − ${euros(0)} retirés`);
 		await expect(panel(page)).toContainText(euros(25_000));
 		// Two yearly rates, both after fees, and no « gain moyen par an ».
 		await expect(panel(page)).toContainText("Rendement annuel de votre argent, frais déduits");

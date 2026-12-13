@@ -4128,6 +4128,8 @@ describe("GET /api/accounts/:id/performance", () => {
 			to: "2026-09-21",
 			value: 125_000,
 			investedCapital: 100_000,
+			contributions: 100_000,
+			withdrawals: 0,
 			gain: 25_000,
 			gainPercent: 25,
 			// 100 000 € becoming 125 000 € over 627 days: 13,88 % a year.

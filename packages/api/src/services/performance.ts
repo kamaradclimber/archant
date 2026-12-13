@@ -19,12 +19,7 @@ import {
 } from "../domain/performance/twr.ts";
 import { requireAccount } from "./account-access.ts";
 import { getAccount } from "./accounts.ts";
-import {
-	balancesBetween,
-	bookedMovements,
-	historyStartOf,
-	openingAnchorOf,
-} from "./ledger/balances.ts";
+import { balancesBetween, historyStartOf, openingAnchorOf } from "./ledger/balances.ts";
 import {
 	accountHoldingsSpan,
 	accountValuationDays,
@@ -89,6 +84,9 @@ export type AccountPerformanceData = {
 	years: number;
 	value: MinorUnits;
 	investedCapital: MinorUnits;
+	/** What crossed the border inwards, and outwards, as positive magnitudes. */
+	contributions: MinorUnits;
+	withdrawals: MinorUnits;
 	/** The average of the daily value, the fee rate's denominator. */
 	averageCapital: MinorUnits;
 	/** `null` when no contribution was ever recorded: the account's basis is unknown. */
@@ -137,14 +135,13 @@ export async function accountPerformance(
 	const account = await getAccount(deps, accountId);
 	const start = await historyStartOf(deps.db, accountId, account.openingDate);
 	const to = maxDate(start, today(deps.timeZone));
-	const [points, read, tradeFees, opening, stated, held, booked] = await Promise.all([
+	const [points, read, tradeFees, opening, stated, held] = await Promise.all([
 		balancesBetween(deps, accountId, start, to),
 		performanceMovements(deps, accountId, start, to),
 		performanceTradeFees(deps, accountId, start, to),
 		openingAnchorOf(deps, accountId),
 		accountValuationDays(deps, accountId, start, to),
 		accountHoldingsSpan(deps, accountId),
-		bookedMovements(deps.db, accountId),
 	]);
 	const valuations: ValuationHistory = { stated, held };
 	// The opening anchor is the capital the account started with, not a
@@ -188,6 +185,8 @@ export async function accountPerformance(
 		years,
 		value,
 		investedCapital: netInvested,
+		contributions: envelope.contributions,
+		withdrawals: envelope.withdrawals,
 		averageCapital,
 		gain,
 		gainPercent: gain === null ? null : percentOf(gain, netInvested),
@@ -217,11 +216,12 @@ export async function accountPerformance(
 			valuation,
 			// A date beside "none" would name a coverage the figures do not have.
 			since: valuation === "none" ? null : coverageStart(valuations, start),
-			// A valuation is a revaluation: the balance the entries alone would
-			// give is what any move of theirs explains, so what is left is a jump.
+			// The account's own transactions, trades left out: a trade moves the cash
+			// and the holdings alike, so the balance keeps still.
 			anomalies: anomalies(
 				points,
-				booked.map((row) => ({ date: row.date, amount: toMinorUnits(row.amount) })),
+				read.map((movement) => ({ date: movement.date, amount: movement.amount })),
+				stated,
 			),
 			contributionCount: envelope.contributionCount,
 			withdrawalCount: envelope.withdrawalCount,

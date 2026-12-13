@@ -103,20 +103,30 @@ export type Anomaly = { date: IsoDate; change: MinorUnits };
 const ANOMALY_SHARE = 0.2;
 
 /**
- * `movements` is every entry that moves the cash side, the valuations aside, so
- * what the balance does beyond them is a restatement — of the holdings, or of
- * the whole account.
+ * The days a valuation stated the balance with more than a fifth's change
+ * beyond what the day's transactions did: a statement that disagrees with the
+ * movements — BoursoBank's chart ignoring a month's redemption, a sync writing
+ * a reset — or a gap between two statements long enough for the market to move
+ * more than the figure can carry.
+ *
+ * Two things are left out on purpose. A day with no valuation states nothing:
+ * its balance moved by its entries or by the prices, and a stock moving a fifth
+ * in a day is a market event, not a mistake. A trade's own amount is no
+ * movement either: it leaves the cash and arrives in the holdings, so the
+ * balance does not move and counting it would flag every rebalancing.
  */
 export function anomalies(
 	points: readonly DailyBalance[],
 	movements: readonly CashFlow[],
+	valuations: readonly IsoDate[],
 ): Anomaly[] {
 	const byDay = flowsByDay(movements);
+	const stated = new Set(valuations);
 
 	return points.flatMap((point, index) => {
 		const previous = points[index - 1];
 
-		if (previous === undefined || previous.balance <= 0) {
+		if (previous === undefined || previous.balance <= 0 || !stated.has(point.date)) {
 			return [];
 		}
 

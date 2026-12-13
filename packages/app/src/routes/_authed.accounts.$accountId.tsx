@@ -404,10 +404,13 @@ type PerformancePanelProps = {
 function Figure({
 	label,
 	hint,
+	note,
 	children,
 }: {
 	label: string;
 	hint?: string | undefined;
+	/** A line under the figure, for the arithmetic it rests on. */
+	note?: string | undefined;
 	children: ReactNode;
 }) {
 	return (
@@ -417,6 +420,7 @@ function Figure({
 				{children}
 				{hint !== undefined && <span className="text-xs text-muted-foreground">{hint}</span>}
 			</dd>
+			{note !== undefined && <dd className="text-xs text-muted-foreground">{note}</dd>}
 		</div>
 	);
 }
@@ -609,8 +613,14 @@ function PerformancePanel({ performance }: PerformancePanelProps) {
 				<Figure label={t("performance.figures.value")}>
 					<Money amount={data.value} currency={data.currency} />
 				</Figure>
-				<Figure label={t("performance.figures.invested")}>
-					<Money amount={data.investedCapital} currency={data.currency} />
+				<Figure
+					label={t("performance.figures.invested")}
+					note={t("performance.figures.investedNote", {
+						contributions: formatMoney({ amount: data.contributions, currency: data.currency }),
+						withdrawals: formatMoney({ amount: data.withdrawals, currency: data.currency }),
+					})}
+				>
+					<Money amount={data.investedCapital} currency={data.currency} plusSign />
 				</Figure>
 				<Figure
 					label={t("performance.figures.gain")}

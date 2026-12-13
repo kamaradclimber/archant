@@ -96,7 +96,7 @@ describe("valuedOn", () => {
 });
 
 describe("anomalies", () => {
-	it("reports a jump of more than a fifth with no movement, and leaves a fifth alone", () => {
+	it("reports a stated balance that moved by more than a fifth with no movement behind it", () => {
 		const points = [
 			day("2020-01-01", 100_000),
 			day("2020-01-02", 120_000),
@@ -104,14 +104,21 @@ describe("anomalies", () => {
 			day("2020-01-04", 50_000),
 		];
 
-		expect(anomalies(points, [flow("2020-01-04", 50_000)])).toEqual([
-			{ date: "2020-01-03", change: toMinorUnits(-120_000) },
-		]);
+		// A fifth exactly is left alone; only the statement of 3 January jumped.
+		expect(
+			anomalies(points, [flow("2020-01-04", 50_000)], ["2020-01-02", "2020-01-03", "2020-01-04"]),
+		).toEqual([{ date: "2020-01-03", change: toMinorUnits(-120_000) }]);
 	});
 
 	it("keeps a day an entry explains out, however large", () => {
 		const points = [day("2020-01-01", 100_000), day("2020-01-02", 1_000_000)];
 
-		expect(anomalies(points, [flow("2020-01-02", 900_000)])).toEqual([]);
+		expect(anomalies(points, [flow("2020-01-02", 900_000)], ["2020-01-02"])).toEqual([]);
+	});
+
+	it("says nothing of a day no valuation stated, where only prices moved", () => {
+		const points = [day("2020-01-01", 100_000), day("2020-01-02", 400_000)];
+
+		expect(anomalies(points, [], [])).toEqual([]);
 	});
 });

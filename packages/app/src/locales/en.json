@@ -1395,11 +1395,12 @@
 		},
 		"figures": {
 			"value": "Current value",
-			"invested": "Invested capital",
+			"invested": "Net contributions",
 			"gain": "Gain",
 			"mwr": "Yearly return on your money, fees deducted",
 			"twr": "Yearly return of the portfolio, fees deducted",
-			"none": "—"
+			"none": "—",
+			"investedNote": "{{contributions}} paid in − {{withdrawals}} withdrawn"
 		},
 		"fees": {
 			"title": "Fees",

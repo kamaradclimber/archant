@@ -1395,11 +1395,12 @@
 		},
 		"figures": {
 			"value": "Valeur actuelle",
-			"invested": "Capital investi",
+			"invested": "Apports nets des retraits",
 			"gain": "Plus-value",
 			"mwr": "Rendement annuel de votre argent, frais déduits",
 			"twr": "Rendement annuel du portefeuille, frais déduits",
-			"none": "—"
+			"none": "—",
+			"investedNote": "{{contributions}} versés − {{withdrawals}} retirés"
 		},
 		"fees": {
 			"title": "Frais",
