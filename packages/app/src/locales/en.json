@@ -1395,7 +1395,7 @@
 		},
 		"figures": {
 			"value": "Current value",
-			"invested": "Net contributions",
+			"invested": "Contributions, net of withdrawals",
 			"gain": "Gain",
 			"mwr": "Yearly return on your money, fees deducted",
 			"twr": "Yearly return of the portfolio, fees deducted",

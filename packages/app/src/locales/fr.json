@@ -1395,7 +1395,7 @@
 		},
 		"figures": {
 			"value": "Valeur actuelle",
-			"invested": "Apports nets des retraits",
+			"invested": "Apports, nets des retraits",
 			"gain": "Plus-value",
 			"mwr": "Rendement annuel de votre argent, frais déduits",
 			"twr": "Rendement annuel du portefeuille, frais déduits",
