@@ -137,6 +137,17 @@ export function validateEnv(runtimeEnv: Record<string, string | undefined>) {
 						.filter(Boolean),
 				)
 				.pipe(z.array(z.hostname())),
+			// Sign in with the identity a reverse proxy already authenticated, from
+			// the headers it adds, instead of a password. Off by default: a server
+			// that believes these headers without such a proxy in front of it would let
+			// any caller claim any identity, and the headers are an administrator's
+			// session. The peer must also be in `TRUSTED_PROXIES`.
+			AUTH_HEADER_SSO_ENABLED: z.stringbool({ truthy: ["true"], falsy: ["false"] }).default(false),
+			// The group whose members may use Archant, and the group whose members
+			// administer it. The directory's names, never the roles': a renamed group
+			// is a restart, not a release.
+			AUTH_HEADER_SSO_GROUP: z.string().trim().min(1).max(120).default("parents"),
+			AUTH_HEADER_SSO_ADMIN_GROUP: z.string().trim().min(1).max(120).default("archant-admins"),
 			WEBAUTHN_RP_ID: z.hostname().toLowerCase().optional(),
 			WEBAUTHN_ALLOWED_ORIGINS: z
 				.string()

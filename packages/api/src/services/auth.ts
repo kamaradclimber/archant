@@ -39,6 +39,7 @@ import {
 
 import { firstNameSchema } from "../schemas/setup.ts";
 import { emailPasswordReset } from "./email-password-reset.ts";
+import { headerSso as headerSsoPlugin, type HeaderSsoConfig } from "./header-sso.ts";
 import { localLoginPolicy } from "./local-login-policy.ts";
 import { oneTimeTotp } from "./one-time-totp.ts";
 import { openIdConnect } from "./openid-connect.ts";
@@ -59,6 +60,8 @@ export type AuthOptions = {
 	webauthnAllowedOrigins?: string[] | undefined;
 	sendPasswordReset?: SendPasswordReset;
 	openIdConnect?: OpenIdConnectConfig;
+	/** `AUTH_HEADER_SSO_ENABLED` and its two groups: sign in with the proxy's identity headers. */
+	headerSso?: HeaderSsoConfig;
 	localLoginEnabled?: boolean;
 	localAdminOverrideEnabled?: boolean;
 	/**
@@ -248,6 +251,7 @@ export function createAuth({
 	webauthnAllowedOrigins,
 	sendPasswordReset,
 	openIdConnect: oidc,
+	headerSso,
 	localLoginEnabled = true,
 	localAdminOverrideEnabled = false,
 	fetchClientMetadataResource: fetchMetadata = fetchClientMetadataResource,
@@ -308,6 +312,7 @@ export function createAuth({
 			passkeyCeremonies(passkeysConfig),
 			...(emailRecovery ? [emailPasswordReset(baseURL, emailRecovery, logger)] : []),
 			localLoginPolicy(policy),
+			...(headerSso ? [headerSsoPlugin(db, headerSso)] : []),
 			...(oidc ? [openIdProvider(oidc), openIdConnect(db, baseURL, oidc, policy)] : []),
 			...(assistantsAvailable(baseURL) ? assistantPlugins(baseURL, fetchMetadata) : []),
 		],
@@ -386,6 +391,7 @@ export function createAuth({
 			passwordAdminOnly: !localLoginEnabled && localAdminOverrideEnabled,
 			openIdConnect: oidc !== undefined,
 			openIdConnectInvitation: oidc?.jitMode === "create_and_link",
+			headerSso: headerSso !== undefined,
 		},
 	});
 }

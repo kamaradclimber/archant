@@ -1,6 +1,7 @@
 import type { Logger } from "../lib/logger.ts";
 import type { Auth } from "../services/auth.ts";
 import type { BankConnectionDeps } from "../services/bank-connections.ts";
+import type { HeaderSsoConfig } from "../services/header-sso.ts";
 import type { SureImportLimits } from "../services/sure-import-preflight.ts";
 import type { TempDatabase } from "./temp-database.ts";
 import type { ClientMetadataResourceFetch } from "@better-auth/oauth-provider";
@@ -41,7 +42,12 @@ export function createTestAuth(
 	{
 		baseURL = TEST_ORIGIN,
 		fetchClientMetadataResource = NO_METADATA,
-	}: { baseURL?: string; fetchClientMetadataResource?: ClientMetadataResourceFetch } = {},
+		headerSso,
+	}: {
+		baseURL?: string;
+		fetchClientMetadataResource?: ClientMetadataResourceFetch;
+		headerSso?: HeaderSsoConfig;
+	} = {},
 ): Auth {
 	return createAuth({
 		db,
@@ -50,6 +56,7 @@ export function createTestAuth(
 		trustedProxies,
 		logger,
 		fetchClientMetadataResource,
+		...(headerSso === undefined ? {} : { headerSso }),
 	});
 }
 
@@ -83,6 +90,7 @@ export function buildTestApp(
 		webDist?: string;
 		version?: string | null;
 		sureImport?: SureImportLimits;
+		headerSso?: HeaderSsoConfig;
 	} = {},
 	bank: TestBank = {},
 ): TestApp {
@@ -93,10 +101,16 @@ export function buildTestApp(
 		db,
 		timeZone: "Europe/Paris",
 		logger,
-		auth: auth ?? createTestAuth(db, logger, trustedProxies, { baseURL: origin }),
+		auth:
+			auth ??
+			createTestAuth(db, logger, trustedProxies, {
+				baseURL: origin,
+				...(network.headerSso === undefined ? {} : { headerSso: network.headerSso }),
+			}),
 		trustedOrigin: origin,
 		authSecret: TEST_SECRET,
 		trustedProxies,
+		headerSso: network.headerSso,
 		// In process there is no socket unless a spec names a peer.
 		clientAddress: () => network.peer,
 		webDist: network.webDist,

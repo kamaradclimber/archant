@@ -25,6 +25,16 @@ export const passwordResetAvailability = queryOptions({
 	retry: false,
 });
 
+/**
+ * What the server offers: a password, OpenID Connect, the reverse proxy's
+ * headers. Read once per session: which ways in exist is a server setting.
+ */
+export const signInOptionsQuery = queryOptions({
+	queryKey: queryKeys.signInOptions,
+	queryFn: async () => (await unwrap(api["sign-in-options"].$get())).data,
+	staleTime: Number.POSITIVE_INFINITY,
+});
+
 export type Session = typeof authClient.$Infer.Session;
 
 /**

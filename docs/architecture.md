@@ -193,6 +193,19 @@ An arrow means "may import". The app package imports only `app.ts` for the `AppT
   failure, link, unlink and account creation using the user ID when known. Provider tokens are
   discarded before credentials reach the database.
 
+- **Proxy headers:** With `AUTH_HEADER_SSO_ENABLED`, `services/header-sso.ts` signs a caller in
+  from the identity a reverse proxy already authenticated. Better Auth still mints the session —
+  `internalAdapter.createSession` then `setSessionCookie` — so every rule here applies unchanged,
+  and the interface's route guards ask for it before drawing a form. The four headers are
+  constants and the two groups are variables; a user belongs to `AUTH_HEADER_SSO_GROUP` to be
+  admitted and to `AUTH_HEADER_SSO_ADMIN_GROUP` to administer, and the role follows the group in
+  both directions at every sign-in. The account is keyed on the address the proxy sends, so the one
+  setup created is adopted rather than duplicated, and the first user of an instance is an
+  administrator whatever the groups. A middleware in `app.ts` refuses the endpoint to any peer
+  outside `TRUSTED_PROXIES` — the same list that says which hop `x-forwarded-for` is believed
+  from, because these headers are worth an administrator's session — and sign-ins are recorded in
+  `sso_audit_logs` as `login` and `jit_account_created`.
+
 For passkeys, Better Auth manages the credential list and deletion, and SimpleWebAuthn performs
 the registration and assertion checks in `services/passkeys.ts`. The default Better Auth
 ceremony routes are disabled. Registration checks a fresh authenticator code before opening the

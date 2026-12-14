@@ -7,8 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useIsAdmin } from "@/hooks/usePermissions";
-import { authClient } from "@/lib/auth-client";
-import { OPENID_PROVIDER, signInOptionsQuery } from "@/lib/openid-connect-client";
+import { authClient, signInOptionsQuery } from "@/lib/auth-client";
+import { OPENID_PROVIDER } from "@/lib/openid-connect-client";
 
 const accountsKey = ["sign-in-accounts"];
 

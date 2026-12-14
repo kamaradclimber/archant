@@ -69,7 +69,10 @@ Compose reads them from the shell, or from a `.env` file next to `docker-compose
 | -------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `BETTER_AUTH_SECRET`             | yes      | Signs session cookies, at least 32 characters. Compose refuses to start without it.                                                                                                                     |
 | `ARCHANT_URL`                    | no       | The address the browser uses, passed to the server as `BETTER_AUTH_URL`. Defaults to `http://localhost:8787`. Setup, sign-in and every change from any other are refused.                               |
-| `TRUSTED_PROXIES`                | no       | The reverse proxies whose `X-Forwarded-For` is believed. See below.                                                                                                                                     |
+| `TRUSTED_PROXIES`                | no       | The reverse proxies whose `X-Forwarded-For` is believed, and the only peers allowed to sign in with the identity headers. See below.                                                                    |
+| `AUTH_HEADER_SSO_ENABLED`        | no       | Sign in with the identity a reverse proxy already authenticated, from the headers it adds. Off unless `true`. See [Behind an authenticating proxy](#behind-an-authenticating-proxy).                    |
+| `AUTH_HEADER_SSO_GROUP`          | no       | The directory group whose members may use Archant, `parents` by default. See [Behind an authenticating proxy](#behind-an-authenticating-proxy).                                                         |
+| `AUTH_HEADER_SSO_ADMIN_GROUP`    | no       | The directory group whose members administer it, `archant-admins` by default. See [Behind an authenticating proxy](#behind-an-authenticating-proxy).                                                    |
 | `APP_TIMEZONE`                   | no       | Initial household time zone at setup or on upgrade when no zone is saved. Defaults to `Europe/Paris`. Change the saved zone in « Réglages › Préférences ».                                              |
 | `LOG_LEVEL`                      | no       | pino level. Defaults to `info`. Above `warn`, the first start does not print the setup token.                                                                                                           |
 | `ENCRYPTION_KEY`                 | no       | Encrypts bank session ids and the Enable Banking key at rest, base64 of 32 bytes. See [Connecting a bank](#connecting-a-bank).                                                                          |
@@ -157,6 +160,57 @@ same second-factor checks. Email recovery stays off. Password acceptance of invi
 the same policy as password sign-in. If the provider becomes unavailable, restore
 local sign-in in the server configuration. The terminal password reset remains available for
 accounts that already have a local password.
+
+### Behind an authenticating proxy
+
+When a reverse proxy in front of Archant already authenticates the caller — Authelia, oauth2-proxy,
+any forward-auth rule — Archant accepts that identity instead of asking for a password. Set
+`AUTH_HEADER_SSO_ENABLED=true`, and make sure the proxy's address is in `TRUSTED_PROXIES`: the
+endpoint that reads the headers answers `403` to every other peer, because a request that reaches
+the API port directly could otherwise name any account, the administrator's included.
+
+The proxy must **overwrite** these four headers on every request, never merely pass through what
+the browser sent:
+
+| Header          | What Archant reads                              |
+| --------------- | ----------------------------------------------- |
+| `Remote-User`   | the caller's name in the directory              |
+| `Remote-Name`   | the name the dashboard greets                   |
+| `Remote-Groups` | comma-separated, each entry optionally `group:` |
+| `Remote-Email`  | the account's address, and the account's key    |
+
+With Authelia behind Traefik, the forward-auth middleware's `authResponseHeaders` does that, and
+the names above are the ones Authelia writes:
+
+```yaml
+forwardAuth:
+  address: https://authelia.example.org/api/authz/forward-auth
+  trustForwardHeader: true
+  authResponseHeaders:
+    - Remote-User
+    - Remote-Groups
+    - Remote-Email
+    - Remote-Name
+```
+
+Membership of `AUTH_HEADER_SSO_GROUP` (`parents` by default) admits a caller; membership of
+`AUTH_HEADER_SSO_ADMIN_GROUP` (`archant-admins`) makes them an administrator. The role follows the
+group at every sign-in, in both directions: leaving the administrator group demotes, joining it
+promotes. Anyone else receives `403`, and the sign-in page says so. The first user of an empty
+instance is an administrator whatever their groups, as setup creates one, so a misnamed group
+cannot leave an instance with no way in.
+
+The account is matched on the address the proxy sends, so the account created at setup — or by an
+invitation — is adopted when the two addresses match, and a different address creates a second one.
+Correct a mismatch with one `UPDATE users SET email = …` against the database; the image carries no
+SQLite shell, so run it from the host.
+
+Two consequences are worth knowing. Signing out does not stick: the cookie goes and the next page
+load signs the same person in again, which is what proxy authentication does. And a proxy sign-in
+asks for no second factor here: the proxy's own policy applies, which is where the second factor
+belongs. `AUTH_LOCAL_LOGIN_ENABLED` decides separately whether a password still works, and a
+passkey too; turning this feature off changes nothing else, and the users and sessions it created
+stay.
 
 ## Upgrading
 

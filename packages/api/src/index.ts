@@ -159,10 +159,16 @@ if (setupToken !== null) {
 	);
 }
 const sendPasswordReset = passwordResetMailer(env);
+// On only when the owner says so: the headers these read are worth an
+// administrator's session, and nothing but `TRUSTED_PROXIES` decides who may send them.
+const headerSso = env.AUTH_HEADER_SSO_ENABLED
+	? { group: env.AUTH_HEADER_SSO_GROUP, adminGroup: env.AUTH_HEADER_SSO_ADMIN_GROUP }
+	: undefined;
 const auth = createAuth({
 	db,
 	secret: env.BETTER_AUTH_SECRET,
 	baseURL: env.BETTER_AUTH_URL,
+	...(headerSso ? { headerSso } : {}),
 	localLoginEnabled: env.AUTH_LOCAL_LOGIN_ENABLED,
 	localAdminOverrideEnabled: env.AUTH_LOCAL_ADMIN_OVERRIDE_ENABLED,
 	...(env.OIDC_ISSUER && env.OIDC_CLIENT_ID && env.OIDC_CLIENT_SECRET
@@ -196,6 +202,7 @@ const app = createApp({
 	trustedOrigin: env.BETTER_AUTH_URL,
 	authSecret: env.BETTER_AUTH_SECRET,
 	trustedProxies: env.TRUSTED_PROXIES,
+	headerSso,
 	clientAddress: (c) => getConnInfo(c).remote.address,
 	webDist: env.WEB_DIST,
 	syncSecret: env.SYNC_SECRET,

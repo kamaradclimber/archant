@@ -17,10 +17,10 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAcceptInvitation, useInvitationPreview } from "@/hooks/useInvitations";
 import { ApiError, errorCodeOf } from "@/lib/api";
-import { authClient, sessionQuery } from "@/lib/auth-client";
+import { authClient, sessionQuery, signInOptionsQuery } from "@/lib/auth-client";
 import { showErrorToast } from "@/lib/error-toast";
 import { applyFieldErrors } from "@/lib/form-errors";
-import { signInOptionsQuery, signInWithOpenIdConnect } from "@/lib/openid-connect-client";
+import { signInWithOpenIdConnect } from "@/lib/openid-connect-client";
 import { queryKeys } from "@/lib/query-keys";
 
 // The API's schema without the token, which the address carries, plus the

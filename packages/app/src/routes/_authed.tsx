@@ -5,6 +5,7 @@ import { AppShell } from "@/components/AppShell";
 import { useFollowSavedLocale } from "@/hooks/useFollowSavedLocale";
 import { useRole } from "@/hooks/usePermissions";
 import { isSetupOpen, sessionQuery } from "@/lib/auth-client";
+import { signInWithProxy } from "@/lib/proxy-sign-in";
 import { layoutForRole } from "@/lib/role-layout";
 
 declare module "@tanstack/react-router" {
@@ -21,9 +22,14 @@ declare module "@tanstack/react-router" {
  */
 export const Route = createFileRoute("/_authed")({
 	beforeLoad: async ({ context, location }) => {
-		const session = await context.queryClient.ensureQueryData(sessionQuery);
+		const known = await context.queryClient.ensureQueryData(sessionQuery);
+		// Behind a reverse proxy that authenticates, the visitor arrives already
+		// identified: the first request of a session signs them in rather than
+		// showing a form. A refusal leaves no session, so they go to sign-in, which
+		// explains it.
+		const session = known ?? (await signInWithProxy(context.queryClient));
 
-		if (session !== null) {
+		if (session !== null && session !== "refused") {
 			return { session };
 		}
 

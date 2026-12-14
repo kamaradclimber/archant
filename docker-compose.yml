@@ -66,6 +66,13 @@ services:
       AUTH_LOCAL_ADMIN_OVERRIDE_ENABLED: ${AUTH_LOCAL_ADMIN_OVERRIDE_ENABLED:-}
       AUTH_JIT_MODE: ${AUTH_JIT_MODE:-}
       ALLOWED_OIDC_DOMAINS: ${ALLOWED_OIDC_DOMAINS:-}
+      # Sign-in through a reverse proxy that authenticates (Authelia, oauth2-proxy),
+      # from the headers it adds. Off unless AUTH_HEADER_SSO_ENABLED is true, and the
+      # peer must be in TRUSTED_PROXIES; see docs/deployment.md.
+      AUTH_HEADER_SSO_ENABLED: ${AUTH_HEADER_SSO_ENABLED:-}
+      # The directory's two groups; empty falls back to parents and archant-admins.
+      AUTH_HEADER_SSO_GROUP: ${AUTH_HEADER_SSO_GROUP:-}
+      AUTH_HEADER_SSO_ADMIN_GROUP: ${AUTH_HEADER_SSO_ADMIN_GROUP:-}
       SMTP_ADDRESS: ${SMTP_ADDRESS:-}
       SMTP_PORT: ${SMTP_PORT:-}
       SMTP_USERNAME: ${SMTP_USERNAME:-}

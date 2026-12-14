@@ -14,10 +14,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuthActions } from "@/hooks/useAuthActions";
-import { passwordResetAvailability, sessionQuery } from "@/lib/auth-client";
+import { passwordResetAvailability, sessionQuery, signInOptionsQuery } from "@/lib/auth-client";
 import { showErrorToast } from "@/lib/error-toast";
-import { signInOptionsQuery, signInWithOpenIdConnect } from "@/lib/openid-connect-client";
+import { signInWithOpenIdConnect } from "@/lib/openid-connect-client";
 import { passkeyConfigQuery, signInWithPasskey } from "@/lib/passkey-client";
+import { signInWithProxy } from "@/lib/proxy-sign-in";
 import { queryKeys } from "@/lib/query-keys";
 import { safeRedirect } from "@/lib/safe-redirect";
 
@@ -79,12 +80,26 @@ const CHALLENGE_ENDED = new Set([
 export const Route = createFileRoute("/sign-in")({
 	validateSearch: searchSchema,
 	beforeLoad: async ({ context, search }) => {
-		if (
-			!search.passwordReset &&
-			(await context.queryClient.ensureQueryData(sessionQuery)) !== null
-		) {
+		// A reset password or an assistant's authorisation comes first: neither is
+		// the moment to sign someone in on the way past.
+		if (search.passwordReset) {
+			return { proxyRefused: false };
+		}
+
+		if ((await context.queryClient.ensureQueryData(sessionQuery)) !== null) {
 			throw redirect({ href: safeRedirect(search.redirect) });
 		}
+
+		// The reverse proxy may have identified them already, in which case this
+		// page never shows. Its refusal does show: the form below would fail the
+		// same way, so the page says why instead.
+		const signedIn = await signInWithProxy(context.queryClient);
+
+		if (signedIn !== null && signedIn !== "refused") {
+			throw redirect({ href: safeRedirect(search.redirect) });
+		}
+
+		return { proxyRefused: signedIn === "refused" };
 	},
 	component: SignInPage,
 });
@@ -95,6 +110,7 @@ function SignInPage() {
 	const router = useRouter();
 	const queryClient = useQueryClient();
 	const search = Route.useSearch();
+	const { proxyRefused } = Route.useRouteContext();
 	const { data: passkeyConfig } = useQuery(passkeyConfigQuery);
 	const { data: options } = useQuery(signInOptionsQuery);
 	const [oidcFailure, setOidcFailure] = useState(search.oidc === "failed");
@@ -175,6 +191,11 @@ function SignInPage() {
 	return (
 		<OutsideShell className="flex flex-col gap-6">
 			<h1 className="page-title">{t("signIn.title")}</h1>
+			{proxyRefused && (
+				<p role="alert" className="text-sm text-destructive">
+					{t("signIn.proxyRefused")}
+				</p>
+			)}
 			{search.passwordReset && <p role="status">{t("passwordRecovery.success")}</p>}
 			{options?.password !== false && (
 				<form noValidate className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>

@@ -80,6 +80,7 @@ import {
 	signDeviceCookie,
 } from "./services/device-cookie.ts";
 import { emailPasswordResetAvailable } from "./services/email-password-reset.ts";
+import { HEADER_SSO_SIGN_IN, type HeaderSsoConfig, proxyTrust } from "./services/header-sso.ts";
 import { openIdCallbackResponse } from "./services/openid-connect.ts";
 import { OPENID_CALLBACK } from "./services/openid-provider.ts";
 import { householdTimeZone } from "./services/settings.ts";
@@ -115,6 +116,11 @@ export type AppDeps = ServiceDeps &
 		webDist?: string | undefined;
 		/** `SYNC_SECRET`, the bearer token of `POST /api/sync`; unset, it refuses every call. */
 		syncSecret?: string | undefined;
+		/**
+		 * `AUTH_HEADER_SSO_ENABLED` and its two groups: sign in with the identity
+		 * headers the reverse proxy adds. Unset, the endpoint below is a `404`.
+		 */
+		headerSso?: HeaderSsoConfig | undefined;
 		/**
 		 * The token `POST /api/setup` requires, generated at start while no user
 		 * exists; `null` once one does. Never stored, never returned.
@@ -167,6 +173,31 @@ function browserCsrf(deps: AppDeps) {
 
 /** Where an attachment's bytes are served, under a policy of their own. */
 const ATTACHMENT_FILE = "/api/transactions/:id/attachments/:attachmentId";
+
+/**
+ * The proxy sign-in reads an identity from four headers, which are worth an
+ * administrator's session: only a peer in `TRUSTED_PROXIES` may reach it, and
+ * that list is checked against the TCP peer, never against a header the client
+ * wrote. Off, the path stays a `404` like any other unregistered route.
+ */
+function headerSsoPeer(deps: AppDeps) {
+	const trusts = proxyTrust(deps.trustedProxies);
+
+	return createMiddleware(async (c, next) => {
+		if (deps.headerSso !== undefined && !trusts(deps.clientAddress(c))) {
+			deps.logger.warn(
+				{ path: c.req.path },
+				"proxy sign-in refused: the peer is not a trusted proxy",
+			);
+			throw new AppError(
+				"FORBIDDEN",
+				"The proxy sign-in is only accepted from the reverse proxy in front of this server.",
+			);
+		}
+
+		await next();
+	});
+}
 
 const tooLarge = () => {
 	throw new AppError("PAYLOAD_TOO_LARGE", "The request body is larger than 64 KB.");
@@ -503,6 +534,9 @@ export function createApp(defaults: AppDeps) {
 				browserCsrf(deps),
 			),
 		)
+		// Ahead of Better Auth's handler, which serves it. A proxy sign-in has no
+		// cookie yet, so `requireSession` below never sees it either.
+		.use(HEADER_SSO_SIGN_IN, headerSsoPeer(deps))
 		.on("POST", "/api/auth/sign-in/email", signInCeiling(deps))
 		.on(
 			"POST",

@@ -4119,7 +4119,8 @@
 		"code": "Verification code",
 		"codeDescription": "Two-factor authentication is on. Enter the six-digit code from your authenticator app, or one of your backup codes.",
 		"verify": "Verify",
-		"challengeExpired": "The verification expired or failed too many times. Sign in again."
+		"challengeExpired": "The verification expired or failed too many times. Sign in again.",
+		"proxyRefused": "Your account may not use Archant. Ask to be added to the household members' group."
 	},
 	"passwordRecovery": {
 		"forgotTitle": "Forgot your password?",

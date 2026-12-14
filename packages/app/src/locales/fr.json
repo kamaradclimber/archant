@@ -4119,7 +4119,8 @@
 		"code": "Code de vérification",
 		"codeDescription": "La double authentification est activée. Saisissez le code à six chiffres de votre application d'authentification, ou l'un de vos codes de secours.",
 		"verify": "Vérifier",
-		"challengeExpired": "La vérification a expiré ou a échoué trop de fois. Connectez-vous de nouveau."
+		"challengeExpired": "La vérification a expiré ou a échoué trop de fois. Connectez-vous de nouveau.",
+		"proxyRefused": "Votre compte n'est pas autorisé à utiliser Archant. Demandez à être ajouté au groupe des membres du foyer."
 	},
 	"passwordRecovery": {
 		"forgotTitle": "Mot de passe oublié ?",
