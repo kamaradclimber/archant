@@ -48,7 +48,9 @@ other.
 - **GIVEN** an administrator removed from `AUTH_HEADER_SSO_ADMIN_GROUP`
 - **WHEN** they next sign in through the proxy
 - **THEN** their role becomes `member` at that sign-in, and an administrator restored to the group
-  becomes one again.
+  becomes one again
+- **AND** a demotion that would leave the household with no administrator is not applied, as
+  « Réglages › Membres » refuses the same change.
 
 #### Scenario: Make the first user an administrator
 

@@ -3,10 +3,11 @@ import type { BetterAuthPlugin } from "better-auth";
 
 import { APIError, createAuthEndpoint } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
+import { and, count, eq, ne } from "drizzle-orm";
 import { BlockList, isIP } from "node:net";
 import { z } from "zod";
 
-import { ssoAuditLogs } from "@archant/data/schema/auth";
+import { ssoAuditLogs, users } from "@archant/data/schema/auth";
 import type { UserRole } from "@archant/data/user-roles";
 
 import { firstNameSchema } from "../schemas/setup.ts";
@@ -148,6 +149,20 @@ function addressOf(who: z.infer<typeof reported>): string {
 	return `${local === "" ? "sso" : local}@${NO_ADDRESS_DOMAIN}`;
 }
 
+/**
+ * Whether an administrator other than `userId` exists. « Réglages › Membres »
+ * demotes only while one remains (AD-21), and a group list is held to the same
+ * rule: it must not lock the household out of an instance.
+ */
+async function anotherAdmin(db: ServiceDeps["db"], userId: string): Promise<boolean> {
+	const rows = await db
+		.select({ admins: count() })
+		.from(users)
+		.where(and(eq(users.role, "admin"), ne(users.id, userId)));
+
+	return (rows[0]?.admins ?? 0) > 0;
+}
+
 export function headerSso(db: ServiceDeps["db"], config: HeaderSsoConfig): BetterAuthPlugin {
 	const roleFor = (groups: readonly string[]): UserRole =>
 		groups.includes(config.adminGroup) ? "admin" : "member";
@@ -201,11 +216,22 @@ export function headerSso(db: ServiceDeps["db"], config: HeaderSsoConfig): Bette
 						// the administrator group demotes at the next sign-in.
 						const kept = z.object({ role: z.string() }).safeParse(existing.user).data?.role;
 
+						if (kept === role) {
+							return { user: existing.user, arrived: false };
+						}
+
+						// An emptied or renamed administrator group would otherwise lock
+						// the household out, its only administrator just signed in.
+						if (kept === "admin" && !(await anotherAdmin(db, existing.user.id))) {
+							ctx.context.logger.warn(
+								"proxy sign-in kept the last administrator: no other administrator exists",
+							);
+
+							return { user: existing.user, arrived: false };
+						}
+
 						return {
-							user:
-								kept === role
-									? existing.user
-									: await internalAdapter.updateUser(existing.user.id, { role }),
+							user: await internalAdapter.updateUser(existing.user.id, { role }),
 							arrived: false,
 						};
 					}

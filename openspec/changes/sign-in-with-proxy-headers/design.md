@@ -71,7 +71,10 @@ this one. No second factor in Archant for a proxy sign-in: the proxy authenticat
   its absence gives `member`, and a user in both configured groups is an administrator. The role is
   written at every sign-in, in both directions: removing someone from the administrator group
   demotes them at their next sign-in, and putting them back promotes them. The group list is the
-  source of truth, and no Archant screen may contradict it.
+  source of truth, and no Archant screen may contradict it. One exception, the one
+  « Réglages › Membres » already makes (AD-21): a demotion that would leave the household with no
+  administrator is refused, and logged, because an emptied or renamed group would otherwise lock
+  everyone out of an instance whose only administrator had just signed in.
 
 - **Admit only the household group.** `AUTH_HEADER_SSO_GROUP` is required as well, so that loosening
   the proxy's own rule (a `one_factor` for any account, say) still leaves Archant to that group

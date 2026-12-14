@@ -173,6 +173,27 @@ describe("the proxy sign-in", () => {
 		expect(await db.select({ role: users.role }).from(users)).toHaveLength(2);
 	});
 
+	it("keeps the last administrator when the groups would demote them", async () => {
+		const { db, app } = await serve();
+		await post(app, identity());
+
+		// Nobody is in the administrator group any more: the household keeps the
+		// one administrator it has, as « Réglages › Membres » refuses the same
+		// demotion.
+		expect((await signedIn(app, await post(app, identity()))).user.role).toBe("admin");
+
+		// Once a second administrator exists, the group list decides again.
+		await post(
+			app,
+			identity({
+				"remote-email": "other@familleseux.test",
+				"remote-groups": "group:parents,group:archant-admins",
+			}),
+		);
+		expect((await signedIn(app, await post(app, identity()))).user.role).toBe("member");
+		await expect(db.select({ role: users.role }).from(users)).resolves.toHaveLength(2);
+	});
+
 	it("shares the household's accounts with a member it creates", async () => {
 		const { db, app } = await serve();
 		const admin = await setUpAndSignIn(app);

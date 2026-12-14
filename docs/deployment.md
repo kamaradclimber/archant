@@ -197,8 +197,9 @@ Membership of `AUTH_HEADER_SSO_GROUP` (`parents` by default) admits a caller; me
 `AUTH_HEADER_SSO_ADMIN_GROUP` (`archant-admins`) makes them an administrator. The role follows the
 group at every sign-in, in both directions: leaving the administrator group demotes, joining it
 promotes. Anyone else receives `403`, and the sign-in page says so. The first user of an empty
-instance is an administrator whatever their groups, as setup creates one, so a misnamed group
-cannot leave an instance with no way in.
+instance is an administrator whatever their groups, as setup creates one, and a demotion that would
+leave the household with no administrator is refused and logged: a misnamed or emptied group cannot
+leave an instance with no way in.
 
 The account is matched on the address the proxy sends, so the account created at setup — or by an
 invitation — is adopted when the two addresses match, and a different address creates a second one.

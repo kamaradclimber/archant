@@ -199,7 +199,8 @@ An arrow means "may import". The app package imports only `app.ts` for the `AppT
   and the interface's route guards ask for it before drawing a form. The four headers are
   constants and the two groups are variables; a user belongs to `AUTH_HEADER_SSO_GROUP` to be
   admitted and to `AUTH_HEADER_SSO_ADMIN_GROUP` to administer, and the role follows the group in
-  both directions at every sign-in. The account is keyed on the address the proxy sends, so the one
+  both directions at every sign-in, except a demotion that would leave no administrator, refused as
+  « Réglages › Membres » refuses it. The account is keyed on the address the proxy sends, so the one
   setup created is adopted rather than duplicated, and the first user of an instance is an
   administrator whatever the groups. A middleware in `app.ts` refuses the endpoint to any peer
   outside `TRUSTED_PROXIES` — the same list that says which hop `x-forwarded-for` is believed
