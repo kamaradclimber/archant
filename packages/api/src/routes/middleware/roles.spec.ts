@@ -63,6 +63,7 @@ const ADMIN_READS = [
 	"/api/members",
 	"/api/export",
 	"/api/prices",
+	"/api/exchange-rates",
 ];
 
 const WRITER_READS = {
@@ -78,6 +79,7 @@ const ADMIN_WRITE_GROUPS = [
 	"/api/invitations",
 	"/api/members",
 	"/api/prices",
+	"/api/exchange-rates",
 ];
 const ADMIN_WRITES = new Set([
 	"DELETE /api/financial-data",

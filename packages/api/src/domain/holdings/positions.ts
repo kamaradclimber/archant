@@ -54,13 +54,20 @@ export type PositionFigures = {
  * minor units; `null` without a cost basis or past what an amount holds.
  */
 export function bookFigures(
-	position: { quantity: Quantity; amount: MinorUnits; costBasis: Micros | null },
+	position: {
+		quantity: Quantity;
+		amount: MinorUnits;
+		costBasis: Micros | null;
+		bookValue?: bigint | null | undefined;
+	},
 	currency: string,
 ): { bookValue: bigint; gain: bigint } | null {
 	const bookValue =
-		position.costBasis === null
-			? null
-			: marketValue(position.quantity, position.costBasis, currency);
+		position.bookValue !== undefined
+			? position.bookValue
+			: position.costBasis === null
+				? null
+				: marketValue(position.quantity, position.costBasis, currency);
 
 	// Past `MAX_MINOR_UNITS`, as a trade's amount is refused: a cost basis
 	// locked before a later buy grew the quantity can reach it, and a short
@@ -81,7 +88,12 @@ export function bookFigures(
  * and its percentage, and the weight in the account's total (AD-22).
  */
 export function positionFigures(
-	position: { quantity: Quantity; amount: MinorUnits; costBasis: Micros | null },
+	position: {
+		quantity: Quantity;
+		amount: MinorUnits;
+		costBasis: Micros | null;
+		bookValue?: bigint | null | undefined;
+	},
 	total: MinorUnits,
 	currency: string,
 ): PositionFigures {

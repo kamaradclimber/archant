@@ -13,6 +13,7 @@ import {
 import { recurringTransactions } from "@archant/data/schema/recurring-transactions";
 
 import { remainingOf, resolvedExpected } from "../../domain/recurring/occurrences.ts";
+import { loadRates } from "../exchange-rates.ts";
 import { allocationScope, recurringScope } from "./access.ts";
 
 type Reservation = { amount: MinorUnits; unconvertibleCount: number };
@@ -28,6 +29,7 @@ export async function budgetBillReservations(
 		.select({
 			categoryId: categories.id,
 			currency: recurringOccurrences.currency,
+			dueOn: recurringOccurrences.dueOn,
 			expected: recurringOccurrences.expectedAmount,
 			seriesAmount: recurringTransactions.amount,
 			confirmed: sum(recurringAllocations.allocatedAmount),
@@ -59,6 +61,11 @@ export async function budgetBillReservations(
 		.groupBy(recurringOccurrences.id);
 
 	const reservations = new Map<string, Reservation>();
+	const rates = await loadRates(
+		deps.db,
+		period.currency,
+		occurrences.map((occurrence) => occurrence.currency),
+	);
 
 	for (const occurrence of occurrences) {
 		const expected = resolvedExpected(
@@ -77,8 +84,10 @@ export async function budgetBillReservations(
 			unconvertibleCount: 0,
 		};
 
-		if (occurrence.currency === period.currency) {
-			reservation.amount = toMinorUnits(reservation.amount + remaining);
+		if (rates.has(occurrence.currency)) {
+			reservation.amount = toMinorUnits(
+				reservation.amount + rates.convert(remaining, occurrence.currency, occurrence.dueOn),
+			);
 		} else {
 			reservation.unconvertibleCount += 1;
 		}

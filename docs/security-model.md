@@ -81,6 +81,12 @@ Each request carries a browser's `User-Agent`, as Sure's, and no cookie or key: 
 
 `YAHOO_FINANCE_URL` must be HTTPS, with the same loopback exception as `ENABLE_BANKING_API_URL`; only tests point it elsewhere.
 
+### Exchange rates
+
+Exchange-rate fetching is off by default, and nothing then reaches Frankfurter: the daily run and « Mettre à jour les taux » stop before any request. The owner turns it on from « Réglages › Placements », which names the host before the switch is pressed; turning it off stops every request and keeps the rates already stored. Manual rates stored from the database or tests are never overwritten.
+
+Once on, the server calls Frankfurter at `EXCHANGE_RATE_API_URL`, `https://api.frankfurter.dev/v1` by default, on the first signed-in request of each day in `APP_TIMEZONE` and on « Mettre à jour les taux ». The request sends the household's reporting currency, the currencies of its accounts and other stored records, and the dates from the oldest entry to today. Frankfurter therefore learns those currencies and dates, never an account name, a balance, an amount or a transaction. The response is parsed by a schema and converted to fixed-point rates stored in `exchange_rates`; nothing from the response is logged, and the log holds only counts, durations and error codes. `EXCHANGE_RATE_API_URL` must be HTTPS with the same loopback exception as `ENABLE_BANKING_API_URL`; only tests point it elsewhere.
+
 ## Attachments
 
 A file attached to a transaction is anything the owner chose, perhaps a PDF a shop emailed. The server reads its type from its first bytes, JPEG, PNG, GIF, WebP or PDF, and refuses every other file and an empty one, whatever type or extension the browser declared. Its name is cleaned before it is stored, as Active Storage cleans one: path separators, the other characters Active Storage replaces (`%`, `$`, `|`, `:`, `;`, `<`, `>`, `?`, `*`, `"`), control characters and every bidirectional control, which could reorder the name on screen, become `-`, and the name is cut to 255 bytes. Each file is at most 10 MB and a transaction holds ten at most; the upload route reads no more than one file's size.

@@ -32,6 +32,7 @@ import {
 	resolvedExpected,
 	wholePercent,
 } from "../../domain/recurring/occurrences.ts";
+import { loadRates } from "../exchange-rates.ts";
 import { hasTransactions, paymentEntries } from "../ledger/recurring.ts";
 import { KEYS_PER_LOOKUP, inSequence } from "../ledger/shared.ts";
 import { getReportingCurrency } from "../settings.ts";
@@ -484,9 +485,14 @@ export async function billsOverview(deps: ServiceDeps): Promise<BillsOverview> {
 	);
 	const month = rows.filter((row) => thisMonth.includes(row) || paid.includes(row));
 	const owed = [...attention, ...thisMonth];
-	const counted = (row: BillRow) => row.currency === currency;
+	const rates = await loadRates(deps.db, currency, [...rows.map((row) => row.currency), currency]);
+	const counted = (row: BillRow) => rates.has(row.currency);
 	const total = (list: readonly BillRow[], pick: (row: BillRow) => MinorUnits) =>
-		toMinorUnits(list.filter(counted).reduce((sum, row) => sum + pick(row), 0));
+		toMinorUnits(
+			list
+				.filter(counted)
+				.reduce((sum, row) => sum + rates.convert(pick(row), row.currency, row.effectiveDueOn), 0),
+		);
 	const leftOut = new Map(
 		[...owed, ...paid].filter((row) => !counted(row)).map((row) => [row.seriesId, row.name]),
 	);

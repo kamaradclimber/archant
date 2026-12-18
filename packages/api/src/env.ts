@@ -274,6 +274,13 @@ export function validateEnv(runtimeEnv: Record<string, string | undefined>) {
 				.url({ protocol: /^https?$/u })
 				.refine(isHttpsOrLoopback)
 				.default("https://query1.finance.yahoo.com"),
+			// The ECB's daily reference rates through Frankfurter, reached only
+			// once the owner turns exchange-rate fetching on. HTTPS or loopback;
+			// tests override it with msw's, as Yahoo's.
+			EXCHANGE_RATE_API_URL: z
+				.url({ protocol: /^https?$/u })
+				.refine(isHttpsOrLoopback)
+				.default("https://api.frankfurter.dev/v1"),
 		},
 		// A single credential would leave a half-configured integration.
 		createFinalSchema: (shape) =>

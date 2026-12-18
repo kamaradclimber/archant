@@ -116,6 +116,7 @@ const api = spawn(process.execPath, [entrypoint], {
 		// The discard port, closed on loopback: no test has a security to price,
 		// and a fetch that strays here fails at once instead of reaching Yahoo.
 		YAHOO_FINANCE_URL: "http://127.0.0.1:9",
+		EXCHANGE_RATE_API_URL: "http://127.0.0.1:9",
 	},
 });
 

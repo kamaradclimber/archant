@@ -14,6 +14,7 @@ import type { PortfolioReturn, TrendDirection } from "../domain/holdings/portfol
 import type { CountedAccount } from "../domain/net-worth.ts";
 import type { MonthlyCashFlowRow, Stats } from "../domain/statistics.ts";
 import type { ServiceDeps } from "./deps.ts";
+import type { RateBook } from "./exchange-rates.ts";
 
 import type { Classification } from "@archant/data/account-types";
 import { classificationOf, holdsSecurities, isTaxAdvantaged } from "@archant/data/account-types";
@@ -47,8 +48,10 @@ import {
 import { returnOf, topHoldings } from "../domain/holdings/portfolio.ts";
 import { classificationSeries, netWorthSeries } from "../domain/net-worth.ts";
 import { categoryStats, familyStats } from "../domain/statistics.ts";
+import { marketValue } from "../domain/trades.ts";
 import { AppError } from "../lib/errors.ts";
 import { accountScope } from "./account-access.ts";
+import { conversionOf, loadRates } from "./exchange-rates.ts";
 import { balanceOn, balancesBetween, historyStartOf } from "./ledger/balances.ts";
 import { currentHoldings } from "./ledger/holdings.ts";
 import {
@@ -108,13 +111,18 @@ export async function reportedAccounts(
 	const currency = await getReportingCurrency(deps.db);
 	const rows = await deps.db.select().from(accounts).where(accountScope(deps, "finance"));
 	const reported = rows.filter((row) => row.active && !row.excludedFromReports && kept(row));
-	const counted: Account[] = reported.filter((row) => row.currency === currency);
+	const rates = await loadRates(
+		deps.db,
+		currency,
+		reported.map((row) => row.currency),
+	);
+	const counted: Account[] = reported.filter((row) => rates.has(row.currency));
 	const leftOut: LeftOutAccount[] = reported
-		.filter((row) => row.currency !== currency)
+		.filter((row) => !rates.has(row.currency))
 		.toSorted((a, b) => byName.compare(a.name, b.name))
 		.map((row) => ({ id: row.id, name: row.name, currency: row.currency }));
 
-	return { currency, counted, leftOut };
+	return { currency, counted, leftOut, rates };
 }
 
 /**
@@ -140,12 +148,24 @@ async function countedBetween(
 	deps: ServiceDeps,
 	counted: readonly Account[],
 	range: DateRange,
+	rates: RateBook,
+	currency: string,
 ): Promise<CountedAccount[]> {
 	return Promise.all(
-		counted.map(async (row) => ({
-			classification: classificationOf(row.type),
-			points: await balancesBetween(deps, row.id, range.from, range.to),
-		})),
+		counted.map(async (row) => {
+			const points = await balancesBetween(deps, row.id, range.from, range.to);
+
+			return {
+				classification: classificationOf(row.type),
+				points:
+					row.currency === currency
+						? points
+						: points.map((point) => ({
+								date: point.date,
+								balance: rates.convert(point.balance, row.currency, point.date),
+							})),
+			};
+		}),
 	);
 }
 
@@ -155,7 +175,7 @@ async function countedBetween(
  */
 async function countedSeries(deps: ServiceDeps, query: ChartQuery) {
 	const asOf = today(deps.timeZone);
-	const { currency, counted, leftOut } = await reportedAccounts(deps);
+	const { currency, counted, leftOut, rates } = await reportedAccounts(deps);
 
 	const startDates = await Promise.all(counted.map((row) => historyStartOf(deps.db, row.id, null)));
 	const earliest = startDates
@@ -164,7 +184,8 @@ async function countedSeries(deps: ServiceDeps, query: ChartQuery) {
 	const { period, range } = resolveChartRange(query, asOf, earliest);
 	const charted = earliest === null ? null : clampRange(range, earliest, asOf);
 
-	const series = charted === null ? [] : await countedBetween(deps, counted, charted);
+	const series =
+		charted === null ? [] : await countedBetween(deps, counted, charted, rates, currency);
 	const assets = totalOf(series, "asset");
 	const liabilities = totalOf(series, "liability");
 
@@ -253,10 +274,10 @@ export async function getBalanceSheet(
 		);
 	}
 
-	const { currency, counted } = await reportedAccounts(deps);
+	const { currency, counted, rates } = await reportedAccounts(deps);
 	const [current, series] = await Promise.all([
-		countedBetween(deps, counted, { from: asOf, to: asOf }),
-		range.from === asOf ? [] : countedBetween(deps, counted, range),
+		countedBetween(deps, counted, { from: asOf, to: asOf }, rates, currency),
+		range.from === asOf ? [] : countedBetween(deps, counted, range, rates, currency),
 	]);
 	const dates = range.from === asOf ? [] : seriesDates(range, query.interval);
 	const points = netWorthSeries(series);
@@ -326,9 +347,13 @@ export async function getDashboardCashFlow(
 ): Promise<DashboardCashFlow> {
 	const asOf = today(deps.timeZone);
 	const { period, range } = resolveChartRange(query, asOf, await oldestEntryDate(deps));
-	const { currency, counted, leftOut } = await cashFlowAccounts(deps);
+	const { currency, counted, leftOut, rates } = await cashFlowAccounts(deps);
 	const [rows, allCategories] = await Promise.all([
-		cashFlowByCategory(deps, { ...range, accountIds: counted.map((row) => row.id) }),
+		cashFlowByCategory(deps, {
+			...range,
+			accountIds: counted.map((row) => row.id),
+			conversion: conversionOf(rates, counted),
+		}),
 		breakdownCategories(deps),
 	]);
 	const { subcategories, ...gross } = grossCashFlow(rows, allCategories);
@@ -421,18 +446,42 @@ export async function getInvestmentSummary(
 
 /** Current figures and explicit-range activity shared by the dashboard and Reports. */
 export async function readInvestmentFigures(deps: ServiceDeps, range: DateRange) {
-	const { currency, counted, leftOut } = await reportedAccounts(deps, (row) =>
+	const { currency, counted, leftOut, rates } = await reportedAccounts(deps, (row) =>
 		holdsSecurities(row.type),
 	);
+	const conversion = conversionOf(rates, counted);
 	const asOf = today(deps.timeZone);
 	const accountIds = counted.map((row) => row.id);
 	const [balances, held, totals] = await Promise.all([
-		Promise.all(accountIds.map(async (id) => (await balanceOn(deps, id, asOf))?.amount ?? 0)),
+		Promise.all(
+			counted.map(async (account) => {
+				const balance = await balanceOn(deps, account.id, asOf);
+
+				return balance === undefined || balance === null
+					? 0
+					: rates.convert(balance.amount, account.currency, asOf);
+			}),
+		),
 		Promise.all(accountIds.map(async (id) => (await currentHoldings(deps.db, id, asOf)).holdings)),
-		tradeTotals(deps, { accountIds, ...range }),
+		tradeTotals(deps, { accountIds, ...range, conversion }),
 	]);
 	const value = toMinorUnits(Number(balances.reduce((sum, balance) => sum + BigInt(balance), 0n)));
-	const rows = held.flat();
+	const rows = counted.flatMap((account, index) =>
+		(held[index] ?? []).map((holding) => ({
+			security: holding.security,
+			quantity: holding.quantity,
+			amount: rates.convert(holding.amount, account.currency, asOf),
+			costBasis: holding.costBasis,
+			bookValue:
+				holding.costBasis === null
+					? null
+					: rates.convertBigInt(
+							marketValue(holding.quantity, holding.costBasis, account.currency),
+							account.currency,
+							asOf,
+						),
+		})),
+	);
 	const totalReturn = returnOf(rows, currency);
 	const summary: InvestmentSummary =
 		counted.length === 0 && leftOut.length === 0
@@ -553,7 +602,7 @@ export async function getMoneyFlow(
 ): Promise<MoneyFlow> {
 	const asOf = today(deps.timeZone);
 	const month = pickedMonth(query.month, asOf);
-	const { currency, counted } = await cashFlowAccounts(deps);
+	const { currency, counted, rates } = await cashFlowAccounts(deps);
 	const eligible = new Set(counted.map((row) => row.id));
 	const picked = [...new Set(query.accountIds ?? [])].filter((id) => eligible.has(id));
 	const accountIds = picked.length === 0 ? null : picked;
@@ -565,6 +614,7 @@ export async function getMoneyFlow(
 		from: ranges[0]?.from ?? monthRange(month).from,
 		to: monthToDate(month, asOf).to,
 		accountIds: accountIds ?? [...eligible],
+		conversion: conversionOf(rates, counted),
 	});
 	const bars = months.map((each, index) => {
 		const range = ranges[index] ?? monthToDate(each, asOf);
@@ -672,11 +722,12 @@ export async function getSpendingTrend(
 	const previousMonth = shiftMonth(month, -1);
 	const currentRange = monthToDate(month, asOf);
 	const previousRange = monthRange(previousMonth);
-	const { currency, counted } = await cashFlowAccounts(deps);
+	const { currency, counted, rates } = await cashFlowAccounts(deps);
 	const rows = await cashFlowByDay(deps, {
 		from: previousRange.from,
 		to: currentRange.to,
 		accountIds: counted.map((row) => row.id),
+		conversion: conversionOf(rates, counted),
 	});
 	const daily = new Map<IsoDate, MinorUnits>();
 
@@ -719,10 +770,10 @@ export async function getCashFlowWithRows(
 	month: IsoMonth,
 	{ from, to }: DateRange,
 ): Promise<CashFlowWithRows> {
-	const { currency, counted, leftOut } = await cashFlowAccounts(deps);
+	const { currency, counted, leftOut, rates } = await cashFlowAccounts(deps);
 	const accountIds = counted.map((row) => row.id);
 	const [rows, allCategories] = await Promise.all([
-		cashFlowByCategory(deps, { from, to, accountIds }),
+		cashFlowByCategory(deps, { from, to, accountIds, conversion: conversionOf(rates, counted) }),
 		breakdownCategories(deps),
 	]);
 	const { income, expenses, lines } = grossCashFlow(rows, allCategories);
@@ -755,9 +806,16 @@ export async function getCashFlowMonths(
 	deps: ServiceDeps,
 	startDay = 1,
 ): Promise<MonthlyCashFlowRow[]> {
-	const { counted } = await cashFlowAccounts(deps);
+	const { counted, rates } = await cashFlowAccounts(deps);
 
-	return cashFlowByMonth(deps, { accountIds: counted.map((row) => row.id) }, startDay);
+	return cashFlowByMonth(
+		deps,
+		{
+			accountIds: counted.map((row) => row.id),
+			conversion: conversionOf(rates, counted),
+		},
+		startDay,
+	);
 }
 
 /** Sure's `FamilyStats` and `CategoryStats`, by month, over one set of accounts. */
@@ -872,7 +930,8 @@ export async function getIncomeStatement(
 	deps: ServiceDeps,
 	query: IncomeStatementQuery,
 ): Promise<IncomeStatement> {
-	const { currency, counted } = await cashFlowAccounts(deps);
+	const { currency, counted, rates } = await cashFlowAccounts(deps);
+	const conversion = conversionOf(rates, counted);
 	const countedIds = new Set(counted.map((row) => row.id));
 	const refused = (query.accountIds ?? []).flatMap((id, index) =>
 		countedIds.has(id) ? [] : [{ path: `accountIds.${index}`, code: "unknown_account" }],
@@ -906,11 +965,12 @@ export async function getIncomeStatement(
 		cashFlowByDay(
 			deps,
 			accountIds === null
-				? { accountIds: [...countedIds] }
+				? { accountIds: [...countedIds], conversion }
 				: {
 						from: query.comparePrevious ? previousRange.from : query.from,
 						to: query.to,
 						accountIds,
+						conversion,
 					},
 		),
 		breakdownCategories(deps),

@@ -197,6 +197,10 @@ export const queryKeys = {
 	prices: {
 		status: ["prices", "status"] as const,
 	},
+	/** Exchange-rate fetching's state, polled while its daily run holds the lease. */
+	exchangeRates: {
+		status: ["exchange-rates", "status"] as const,
+	},
 	/**
 	 * Connected assistants, with the address to give one. A disconnection
 	 * invalidates `all`; `client(id)` is the consent page's, read once.

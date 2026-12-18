@@ -8,7 +8,7 @@ Monetary precision, reporting currency and ledger aggregation.
 
 ### Requirement: Amounts and reporting currency
 
-Archant SHALL store amounts as integer minor units with a currency code. Cross-account totals SHALL use the household's base currency and identify accounts excluded because their currency differs. Setup SHALL record the base currency and household preferences SHALL expose the supported settings.
+Archant SHALL store amounts as integer minor units with a currency code. Cross-account totals SHALL use the household's base currency and convert accounts in another currency through stored daily exchange rates, identifying only accounts whose currency has no rate. Setup SHALL record the base currency and household preferences SHALL expose the supported settings.
 
 #### Scenario: Choose household settings at setup
 
@@ -35,8 +35,9 @@ Archant SHALL store amounts as integer minor units with a currency code. Cross-a
 
 #### Scenario: Reporting on an account in another currency
 
-- **WHEN** a member loads household totals with an account whose currency differs from the household's base currency
-- **THEN** the account retains its own currency and is reported as excluded from the totals.
+- **WHEN** a member loads household totals with an account whose currency differs from the household's base currency and has a stored exchange rate
+- **THEN** the account retains its own currency and its balances and transactions convert into the reporting currency at the latest rate on or before each date.
+- **AND** an account in a currency without any stored rate is reported as excluded from the totals.
 
 ### Requirement: Income and expense classification
 

@@ -2,7 +2,9 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import type { ActivityLabel } from "@archant/data/activity-labels";
+import { toRate } from "@archant/data/exchange-rates";
 import { toMinorUnits } from "@archant/data/money";
+import { exchangeRates } from "@archant/data/schema/exchange-rates";
 import { securities } from "@archant/data/schema/securities";
 import { transactions } from "@archant/data/schema/transactions";
 
@@ -38,18 +40,26 @@ import {
 } from "../../testing/ledger.ts";
 import { createTempDatabase } from "../../testing/temp-database.ts";
 import { updateAccount } from "../accounts.ts";
+import { loadRates } from "../exchange-rates.ts";
 import { bulkUpdateTransactions, updateTransaction } from "./edits.ts";
 import {
-	investmentFunding,
+	activityByCategory,
+	activityTrades,
+	biggestExpenses,
 	cashFlowByCategory,
+	cashFlowByDay,
 	cashFlowByMonth,
 	entryOrigins,
 	findTransaction,
+	investmentFunding,
+	investmentMarketFlows,
 	listTransactions,
 	listTransactionsById,
+	oldestEntryDate,
 	sumTransactions,
 	sumTransactionsByLabel,
-	oldestEntryDate,
+	tradeTotals,
+	transactionsByCategoryMonth,
 } from "./queries.ts";
 import { recordTrade } from "./trades.ts";
 
@@ -987,5 +997,301 @@ describe("investmentFunding", () => {
 		expect(funding.contributions).toBe(
 			BigInt((await findTransaction(deps(), contribution.inflow))?.amount ?? 0),
 		);
+	});
+});
+
+async function seedConversionRates() {
+	await temp.db
+		.insert(exchangeRates)
+		.values([
+			{
+				baseCurrency: "EUR",
+				currency: "USD",
+				date: "2026-09-01",
+				rate: toRate(500_000_000),
+				source: "manual",
+				updatedAt: 0,
+			},
+			{
+				baseCurrency: "EUR",
+				currency: "USD",
+				date: "2026-09-20",
+				rate: toRate(400_000_000),
+				source: "manual",
+				updatedAt: 0,
+			},
+		])
+		.onConflictDoNothing();
+
+	return loadRates(temp.db, "EUR");
+}
+
+function recordConversionTrade(
+	accountId: string,
+	securityId: string,
+	date: string,
+	side: "buy" | "sell",
+	quantity: string,
+	price: string,
+) {
+	return recordTrade(
+		deps(),
+		accountId,
+		{
+			side,
+			security: { source: "known", id: securityId },
+			date,
+			quantity: qty(quantity),
+			price: tradePrice(price),
+			fee: toMinorUnits(0),
+		},
+		asUser,
+	);
+}
+
+describe("converting foreign currencies to the reporting currency", () => {
+	const seedRates = seedConversionRates;
+
+	it("converts each query at its row's date and leaves a currency without a rate out", async () => {
+		const rates = await seedRates();
+		const eur = await openChecking({
+			name: "Conversion EUR",
+			openingBalance: toMinorUnits(0),
+			openingDate: "2026-09-01",
+		});
+		const usd = await openChecking({
+			name: "Conversion USD",
+			currency: "USD",
+			openingBalance: toMinorUnits(0),
+			openingDate: "2026-09-01",
+		});
+		const gbp = await openChecking({
+			name: "Conversion GBP",
+			currency: "GBP",
+			openingBalance: toMinorUnits(0),
+			openingDate: "2026-09-01",
+		});
+		await add(eur.id, { date: "2026-09-10", amount: toMinorUnits(-1000) });
+		await add(usd.id, { date: "2026-09-10", amount: toMinorUnits(-2000), currency: "USD" });
+		await add(usd.id, { date: "2026-09-21", amount: toMinorUnits(4000), currency: "USD" });
+		await add(gbp.id, { date: "2026-09-10", amount: toMinorUnits(-5000), currency: "GBP" });
+		const accountIds = [eur.id, usd.id, gbp.id];
+
+		await expect(sumTransactions(deps(), { accountIds }, rates)).resolves.toEqual([
+			{
+				currency: "EUR",
+				amount: -400,
+				income: 1600,
+				expense: -2000,
+				count: 4,
+				skippedCount: 1,
+			},
+		]);
+
+		const byCategory = await cashFlowByCategory(deps(), {
+			from: "2026-09-01",
+			to: "2026-09-30",
+			accountIds,
+			conversion: rates,
+		});
+		expect(byCategory).toHaveLength(2);
+		expect(byCategory).toEqual(
+			expect.arrayContaining([
+				{ categoryId: null, amount: 1600 },
+				{ categoryId: null, amount: -2000 },
+			]),
+		);
+
+		const byMonth = await cashFlowByMonth(deps(), {
+			to: "2026-09-30",
+			accountIds,
+			conversion: rates,
+		});
+		expect(byMonth.map(({ month }) => month)).toEqual(["2026-09", "2026-09"]);
+		expect(byMonth).toEqual(
+			expect.arrayContaining([
+				{ month: "2026-09", categoryId: null, amount: 1600 },
+				{ month: "2026-09", categoryId: null, amount: -2000 },
+			]),
+		);
+
+		const byDay = await cashFlowByDay(deps(), {
+			accountIds,
+			conversion: rates,
+		});
+		expect(byDay).toEqual(
+			expect.arrayContaining([
+				{ date: "2026-09-10", categoryId: null, amount: -2000 },
+				{ date: "2026-09-21", categoryId: null, amount: 1600 },
+			]),
+		);
+
+		const activity = await activityByCategory(deps(), {
+			from: "2026-09-01",
+			to: "2026-09-30",
+			accountIds,
+			conversion: rates,
+		});
+		expect(activity).toEqual(
+			expect.arrayContaining([
+				{ categoryId: null, outflow: true, amount: -2000, count: 2 },
+				{ categoryId: null, outflow: false, amount: 1600, count: 1 },
+			]),
+		);
+
+		const months = await transactionsByCategoryMonth(deps(), {
+			from: "2026-09-01",
+			to: "2026-09-30",
+			accountIds,
+			conversion: rates,
+		});
+		expect(months).toEqual(
+			expect.arrayContaining([
+				{ month: "2026-09", categoryId: null, outflow: true, amount: -2000 },
+				{ month: "2026-09", categoryId: null, outflow: false, amount: 1600 },
+			]),
+		);
+
+		const expenses = await biggestExpenses(deps(), {
+			from: "2026-09-01",
+			to: "2026-09-30",
+			accountIds,
+			currency: "EUR",
+			conversion: rates,
+		});
+		expect(expenses.map((row) => row.amount).toSorted((a, b) => a - b)).toEqual([1000, 1000]);
+	});
+
+	it("sorts converted expenses by amount then date then id", async () => {
+		const rates = await seedRates();
+		const usd = await openChecking({
+			name: "Biggest USD",
+			currency: "USD",
+			openingBalance: toMinorUnits(0),
+			openingDate: "2026-09-01",
+		});
+		const gbp = await openChecking({
+			name: "Biggest GBP",
+			currency: "GBP",
+			openingBalance: toMinorUnits(0),
+			openingDate: "2026-09-01",
+		});
+		await add(usd.id, { date: "2026-09-10", amount: toMinorUnits(-2000), currency: "USD" });
+		await add(usd.id, { date: "2026-09-11", amount: toMinorUnits(-2000), currency: "USD" });
+		await add(usd.id, { date: "2026-09-10", amount: toMinorUnits(-4000), currency: "USD" });
+		await add(usd.id, { date: "2026-09-11", amount: toMinorUnits(-2000), currency: "USD" });
+		await add(gbp.id, { date: "2026-09-10", amount: toMinorUnits(-9999), currency: "GBP" });
+
+		const rows = await biggestExpenses(deps(), {
+			from: "2026-09-01",
+			to: "2026-09-30",
+			accountIds: [usd.id, gbp.id],
+			currency: "EUR",
+			conversion: rates,
+		});
+
+		expect(rows).toHaveLength(4);
+		expect(rows[0]?.amount).toBe(2000);
+		expect(rows.slice(1).map((row) => row.date)).toEqual([
+			"2026-09-11",
+			"2026-09-11",
+			"2026-09-10",
+		]);
+	});
+
+	it("converts trades, trade totals, market flows and investment funding", async () => {
+		const rates = await seedRates();
+		const usd = await openPea({
+			name: "Trades USD",
+			currency: "USD",
+			openingBalance: toMinorUnits(0),
+			openingDate: "2026-09-01",
+		});
+		const gbp = await openPea({
+			name: "Trades GBP",
+			currency: "GBP",
+			openingBalance: toMinorUnits(0),
+			openingDate: "2026-09-01",
+		});
+		const usdSecurity = crypto.randomUUID();
+		const gbpSecurity = crypto.randomUUID();
+		await temp.db.insert(securities).values([
+			{
+				id: usdSecurity,
+				name: "Titre USD",
+				currency: "USD",
+				createdAt: 0,
+				updatedAt: 0,
+			},
+			{
+				id: gbpSecurity,
+				name: "Titre GBP",
+				currency: "GBP",
+				createdAt: 0,
+				updatedAt: 0,
+			},
+		]);
+		await recordConversionTrade(usd.id, usdSecurity, "2026-09-10", "buy", "10", "100");
+		await recordConversionTrade(usd.id, usdSecurity, "2026-09-21", "sell", "5", "120");
+		await recordConversionTrade(gbp.id, gbpSecurity, "2026-09-10", "buy", "10", "100");
+		await recordTrade(
+			deps(),
+			usd.id,
+			{
+				side: "dividend",
+				security: { source: "known", id: usdSecurity },
+				date: "2026-09-16",
+				amount: toMinorUnits(1000),
+			},
+			asUser,
+		);
+
+		const range = { from: "2026-09-01", to: "2026-09-30" };
+		const accountIds = [usd.id, gbp.id];
+		const trades = await activityTrades(deps(), { ...range, accountIds, conversion: rates });
+		expect(trades).toEqual(
+			expect.arrayContaining([
+				{ outflow: true, amount: -50000, count: 1 },
+				{ outflow: false, amount: 24500, count: 2 },
+			]),
+		);
+
+		await expect(tradeTotals(deps(), { ...range, accountIds, conversion: rates })).resolves.toEqual(
+			{ contributions: 50000n, withdrawals: 24000n, trades: 4 },
+		);
+		await expect(
+			investmentMarketFlows(deps(), { ...range, accountIds, conversion: rates }),
+		).resolves.toBe(-26000n);
+
+		const contribution = await add(usd.id, {
+			date: "2026-09-12",
+			amount: toMinorUnits(-3000),
+			currency: "USD",
+			label: "Apport",
+		});
+		await updateTransaction(
+			deps(),
+			contribution,
+			{ investmentActivityLabel: "Contribution" },
+			asUser,
+		);
+		const withdrawal = await add(usd.id, {
+			date: "2026-09-15",
+			amount: toMinorUnits(1000),
+			currency: "USD",
+			label: "Retrait",
+		});
+		await updateTransaction(deps(), withdrawal, { investmentActivityLabel: "Withdrawal" }, asUser);
+		const skipped = await add(gbp.id, {
+			date: "2026-09-12",
+			amount: toMinorUnits(2000),
+			currency: "GBP",
+			label: "Apport GBP",
+		});
+		await updateTransaction(deps(), skipped, { investmentActivityLabel: "Contribution" }, asUser);
+
+		await expect(
+			investmentFunding(deps(), { ...range, accountIds, conversion: rates }),
+		).resolves.toEqual({ contributions: 1500n, withdrawals: 500n });
 	});
 });

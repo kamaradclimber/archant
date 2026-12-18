@@ -4271,8 +4271,15 @@ describe("GET /api/accounts/:id/performance", () => {
 		const account = await valuedPea();
 		const logger = createLogger("silent");
 		const guestAuth = createTestAuth(temp.db, logger);
-		const cookie = await addTestUser(buildTestApp(temp.db, logger, guestAuth), guestAuth);
-		const guest = withSession(buildTestApp(temp.db, logger, guestAuth), cookie);
+		const credentials = {
+			email: "performance-guest@example.test",
+			password: "staple battery horse",
+		};
+		await guestAuth.api.createUser({
+			body: { ...credentials, name: "", data: { role: "guest" } },
+		});
+		const signedIn = await signIn(buildTestApp(temp.db, logger, guestAuth), credentials);
+		const guest = withSession(buildTestApp(temp.db, logger, guestAuth), cookieOf(signedIn));
 
 		const refused = await guest.request(`/api/accounts/${account.id}/performance`);
 

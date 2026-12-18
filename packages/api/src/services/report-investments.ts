@@ -7,10 +7,11 @@ import { formatMicros } from "@archant/data/micros";
 import type { MinorUnits } from "@archant/data/money";
 import { toMinorUnits } from "@archant/data/money";
 
-import { addDays } from "../domain/dates.ts";
+import { addDays, today } from "../domain/dates.ts";
 import { historicalSaleGain, purchaseAverage } from "../domain/holdings/historical-basis.ts";
 import { returnOf } from "../domain/holdings/portfolio.ts";
 import { percentOf } from "../domain/holdings/positions.ts";
+import { conversionOf } from "./exchange-rates.ts";
 import { lastBalanceOnOrBefore } from "./ledger/balances.ts";
 import { holdingsValueOn, reportSales } from "./ledger/holdings.ts";
 import { investmentFunding, investmentMarketFlows } from "./ledger/queries.ts";
@@ -26,28 +27,36 @@ export async function getReportInvestments(deps: ServiceDeps, range: DateRange) 
 		readInvestmentFigures(deps, range),
 		reportedAccounts(deps),
 	]);
+	const reportCurrency = fundingAccounts.currency;
+	const rates = fundingAccounts.rates;
 	const accountIds = accounts.map((account) => account.id);
+	const accountCurrency = new Map(accounts.map((account) => [account.id, account.currency]));
+	const conversion = conversionOf(rates, accounts);
+	const fundingConversion = conversionOf(rates, fundingAccounts.counted);
 	const before = addDays(range.from, -1);
 	const [boundaries, flows, historical, funding] = await Promise.all([
 		Promise.all(
-			accountIds.map(async (id) => {
+			accounts.map(async (account) => {
 				const [start, end, balance] = await Promise.all([
-					holdingsValueOn(deps.db, id, before),
-					holdingsValueOn(deps.db, id, range.to),
-					lastBalanceOnOrBefore(deps.db, id, before),
+					holdingsValueOn(deps.db, account.id, before),
+					holdingsValueOn(deps.db, account.id, range.to),
+					lastBalanceOnOrBefore(deps.db, account.id, before),
 				]);
 				return {
-					gain: end.amount - start.amount,
-					capital: BigInt(balance?.balance ?? 0),
+					gain:
+						rates.convertBigInt(end.amount, account.currency, range.to) -
+						rates.convertBigInt(start.amount, account.currency, before),
+					capital: rates.convertBigInt(BigInt(balance?.balance ?? 0), account.currency, before),
 					hasHoldings: start.hasHoldings || end.hasHoldings,
 				};
 			}),
 		),
-		investmentMarketFlows(deps, { ...range, accountIds }),
+		investmentMarketFlows(deps, { ...range, accountIds, conversion }),
 		reportSales(deps.db, { ...range, accountIds }),
 		investmentFunding(deps, {
 			...range,
 			accountIds: fundingAccounts.counted.map((account) => account.id),
+			conversion: fundingConversion,
 		}),
 	]);
 	const gain = boundaries.reduce((total, row) => total + row.gain, flows);
@@ -106,25 +115,29 @@ export async function getReportInvestments(deps: ServiceDeps, range: DateRange) 
 				? candidate
 				: undefined;
 
+		const currency = accountCurrency.get(sale.accountId) ?? reportCurrency;
+		const nativeGain =
+			sale.snapshotDate === null
+				? null
+				: historicalSaleGain(
+						{
+							...sale,
+							costBasis: lock?.costBasis ?? sale.costBasis,
+							costBasisLocked: lock !== undefined,
+							purchases: prefix.average,
+						},
+						currency,
+					);
+
 		return {
 			id: sale.id,
 			accountId: sale.accountId,
 			date: sale.date,
 			security: sale.security,
-			gain:
-				sale.snapshotDate === null
-					? null
-					: historicalSaleGain(
-							{
-								...sale,
-								costBasis: lock?.costBasis ?? sale.costBasis,
-								costBasisLocked: lock !== undefined,
-								purchases: prefix.average,
-							},
-							summary.available ? summary.currency : "EUR",
-						),
+			gain: nativeGain === null ? null : rates.convert(nativeGain, currency, sale.date),
 		};
 	});
+	const asOf = today(deps.timeZone);
 	const gainsByTaxTreatment = INVESTMENT_TAX_TREATMENTS.flatMap((treatment) => {
 		const groupAccountIds = new Set(
 			accounts
@@ -133,16 +146,20 @@ export async function getReportInvestments(deps: ServiceDeps, range: DateRange) 
 		);
 		const holdings = positions
 			.filter((position) => groupAccountIds.has(position.accountId))
-			.map((position) => ({
-				accountId: position.accountId,
-				security: {
-					id: position.security.id,
-					name: position.security.name,
-					ticker: position.security.ticker,
-				},
-				gain:
-					returnOf([position], byAccount.get(position.accountId)?.currency ?? "EUR")?.gain ?? null,
-			}));
+			.map((position) => {
+				const currency = byAccount.get(position.accountId)?.currency ?? reportCurrency;
+				const native = returnOf([position], currency)?.gain ?? null;
+
+				return {
+					accountId: position.accountId,
+					security: {
+						id: position.security.id,
+						name: position.security.name,
+						ticker: position.security.ticker,
+					},
+					gain: native === null ? null : rates.convert(native, currency, asOf),
+				};
+			});
 		const sold = sales.filter((sale) => groupAccountIds.has(sale.accountId));
 		if (holdings.length === 0 && sold.length === 0) {
 			return [];
@@ -177,7 +194,7 @@ export async function getReportInvestments(deps: ServiceDeps, range: DateRange) 
 			: summary,
 		investmentFlows: {
 			available: summary.available && (funding.contributions > 0n || funding.withdrawals > 0n),
-			currency: fundingAccounts.currency,
+			currency: reportCurrency,
 			contributions: amount(funding.contributions),
 			withdrawals: amount(funding.withdrawals),
 			netFlow: amount(funding.contributions - funding.withdrawals),

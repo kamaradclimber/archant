@@ -39,6 +39,7 @@ import { parseAccountDetails } from "../schemas/accounts.ts";
 import { openingBalanceSchema } from "../schemas/snapshots.ts";
 import { accountPermission, accountScope, requireAccount } from "./account-access.ts";
 import { codeOf } from "./bank-connections.ts";
+import { loadRates } from "./exchange-rates.ts";
 import {
 	createAccount as createLedgerAccount,
 	deleteAccount as deleteLedgerAccount,
@@ -171,6 +172,11 @@ export async function listAccounts(
 		),
 	);
 
+	const rates = await loadRates(
+		deps.db,
+		reportingCurrency,
+		summaries.map((summary) => summary.currency),
+	);
 	const groups = CLASSIFICATIONS.map((classification): AccountGroup => {
 		const members = sortAccounts(
 			summaries.filter((summary) => classificationOf(summary.type) === classification),
@@ -179,12 +185,17 @@ export async function listAccounts(
 		const reported = members.filter(
 			(summary) => summary.active && !summary.excludedFromReports && included.has(summary.id),
 		);
-		const counted = reported.filter((summary) => summary.currency === reportingCurrency);
+		const counted = reported.filter((summary) => rates.has(summary.currency));
 
 		return {
 			classification,
 			accounts: members,
-			total: toMinorUnits(counted.reduce((sum, summary) => sum + summary.balance, 0)),
+			total: toMinorUnits(
+				counted.reduce(
+					(sum, summary) => sum + rates.convert(summary.balance, summary.currency, date),
+					0,
+				),
+			),
 			excludedCount: reported.length - counted.length,
 		};
 	});

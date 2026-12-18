@@ -218,6 +218,10 @@ export const ERROR_STATUSES = {
 	PRICES_DISABLED: 409,
 	/** A price update is running; its lease frees itself after ten minutes. */
 	PRICE_UPDATE_IN_PROGRESS: 409,
+	/** « Mettre à jour les taux » while exchange-rate fetching is off. */
+	EXCHANGE_RATES_DISABLED: 409,
+	/** An exchange-rate update is running; its lease frees itself after ten minutes. */
+	EXCHANGE_RATE_UPDATE_IN_PROGRESS: 409,
 	/**
 	 * « Saisir un cours » on a security its provider prices and that is not
 	 * offline: the next fetch would contradict it. Nothing is written.
@@ -272,6 +276,8 @@ export const ERROR_STATUSES = {
 	 * in a row set the security offline.
 	 */
 	PRICE_UNAVAILABLE: 502,
+	/** The exchange-rate provider failed, timed out or answered what its schema does not allow. */
+	EXCHANGE_RATE_PROVIDER_ERROR: 502,
 	/** The health check could not read the database. */
 	SERVICE_UNAVAILABLE: 503,
 	/** A bank route while `ENCRYPTION_KEY` is unset or no Enable Banking credentials apply. */

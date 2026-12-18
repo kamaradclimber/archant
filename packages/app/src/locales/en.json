@@ -3829,6 +3829,23 @@
 			"lastError": "The last update failed: {{error}}",
 			"done": "Prices updated.",
 			"failed": "Update finished with an error."
+		},
+		"rates": {
+			"title": "Exchange rates",
+			"label": "Fetch exchange rates every day",
+			"disclosure": "When enabled, Archant requests the ECB's daily reference rates through Frankfurter ({{host}}) on the first visit of the day and when you update them. The provider learns the household's currencies, never an amount. Accounts held in a currency other than the reporting currency are then converted in totals at each date.",
+			"off": "When disabled, accounts held in another currency than the reporting currency stay out of totals.",
+			"enabled": "Exchange-rate fetching enabled.",
+			"disabled": "Exchange-rate fetching disabled."
+		},
+		"ratesUpdate": {
+			"submit": "Update exchange rates",
+			"running": "Update in progress",
+			"last": "Last updated: {{when}}",
+			"never": "Never updated",
+			"lastError": "The last update failed: {{error}}",
+			"done": "Exchange rates updated.",
+			"failed": "Update finished with an error."
 		}
 	},
 	"data": {
@@ -4193,6 +4210,9 @@
 		"PRICE_UPDATE_IN_PROGRESS": "Price update already in progress.",
 		"PRICE_PROVIDER_ERROR": "Yahoo Finance did not respond correctly. Try again later.",
 		"PRICE_UNAVAILABLE": "Yahoo Finance has no price for at least one security. After five failures in a row, a security is only updated by this button.",
+		"EXCHANGE_RATES_DISABLED": "Exchange-rate fetching is turned off. Turn it on to convert accounts held in another currency.",
+		"EXCHANGE_RATE_UPDATE_IN_PROGRESS": "Exchange-rate update already in progress.",
+		"EXCHANGE_RATE_PROVIDER_ERROR": "Frankfurter (ECB) did not respond correctly. Try again later.",
 		"fields": {
 			"duplicate_open_pledge": "A pledge for the same amount is already pending on this account.",
 			"pledge_goal_inactive": "Only an active goal can receive a pledge.",

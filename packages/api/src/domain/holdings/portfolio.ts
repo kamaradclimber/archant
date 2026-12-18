@@ -12,6 +12,12 @@ export type PortfolioRow = {
 	quantity: Quantity;
 	amount: MinorUnits;
 	costBasis: Micros | null;
+	/**
+	 * A converted book value when the row was converted to the reporting
+	 * currency: `costBasis` and `quantity` stay in the account's currency, so
+	 * computing the book value from them would use the wrong scale.
+	 */
+	bookValue?: bigint | null | undefined;
 };
 
 /** Sure's `Trend#direction`, which picks its colour. */

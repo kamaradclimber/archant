@@ -2,6 +2,7 @@ import type { CashFlowRow } from "../../domain/cash-flow.ts";
 import type { UncategorisedLine } from "../../domain/categorise-groups.ts";
 import type { IsoDate, IsoMonth } from "../../domain/dates.ts";
 import type { ServiceDeps } from "../deps.ts";
+import type { RateBook } from "../exchange-rates.ts";
 import type { TransactionFilter } from "./filter.ts";
 import type { Transaction, TransferColumns } from "./shared.ts";
 import type { SQL } from "drizzle-orm";
@@ -18,6 +19,7 @@ import {
 	lte,
 	not,
 	notInArray,
+	min,
 	or,
 	sql,
 	sum,
@@ -598,12 +600,21 @@ function sumWhere(condition: SQL) {
  * the list pages on them. Joins `transactions` only for the text search and
  * the category and merchant filters, as the count does.
  */
+export type TransactionSum = {
+	currency: string;
+	amount: MinorUnits;
+	income: MinorUnits;
+	expense: MinorUnits;
+	count: number;
+	/** Rows in a currency without a rate, when converted. */
+	skippedCount?: number;
+};
+
 export async function sumTransactions(
 	deps: ServiceDeps,
 	filter: TransactionFilter,
-): Promise<
-	{ currency: string; amount: MinorUnits; income: MinorUnits; expense: MinorUnits; count: number }[]
-> {
+	conversion?: RateBook,
+): Promise<TransactionSum[]> {
 	const where = filterCondition(filter, joinedTransferSide);
 
 	if (where === null) {
@@ -613,8 +624,40 @@ export async function sumTransactions(
 	const sheltered = await taxAdvantagedAccountIds(deps);
 	const reported = (direction: SQL) =>
 		sheltered.length === 0 ? direction : both(direction, notInArray(entries.accountId, sheltered));
+
+	if (conversion === undefined) {
+		const query = deps.db
+			.select({
+				currency: entries.currency,
+				amount: sum(entries.amount).mapWith(Number),
+				income: sumWhere(reported(joinedTransferSide.directions.income)),
+				expense: sumWhere(reported(joinedTransferSide.directions.expense)),
+				count: count(),
+			})
+			.from(entries)
+			.leftJoin(asOutflow, eq(asOutflow.outflowTransactionId, entries.id))
+			.leftJoin(asInflow, eq(asInflow.inflowTransactionId, entries.id))
+			.$dynamic();
+		const rows = await (
+			needsTransactionColumns(filter)
+				? query.innerJoin(transactions, eq(transactions.entryId, entries.id))
+				: query
+		)
+			.where(where)
+			.groupBy(entries.currency)
+			.orderBy(entries.currency);
+
+		return rows.map((row) => ({
+			...toRecord(row),
+			income: toMinorUnits(row.income),
+			expense: toMinorUnits(row.expense),
+			count: row.count,
+		}));
+	}
+
 	const query = deps.db
 		.select({
+			date: entries.date,
 			currency: entries.currency,
 			amount: sum(entries.amount).mapWith(Number),
 			income: sumWhere(reported(joinedTransferSide.directions.income)),
@@ -631,14 +674,37 @@ export async function sumTransactions(
 			: query
 	)
 		.where(where)
-		.groupBy(entries.currency)
-		.orderBy(entries.currency);
+		.groupBy(entries.date, entries.currency)
+		.orderBy(entries.currency, entries.date);
+	let amount = 0n;
+	let income = 0n;
+	let expense = 0n;
+	let total = 0;
+	let skipped = 0;
 
-	return rows.map((row) => ({
-		...toRecord(row),
-		income: toMinorUnits(row.income),
-		expense: toMinorUnits(row.expense),
-	}));
+	for (const row of rows) {
+		total += row.count;
+
+		if (!conversion.has(row.currency)) {
+			skipped += row.count;
+			continue;
+		}
+
+		amount += BigInt(conversion.convert(toMinorUnits(row.amount), row.currency, row.date));
+		income += BigInt(conversion.convert(toMinorUnits(row.income), row.currency, row.date));
+		expense += BigInt(conversion.convert(toMinorUnits(row.expense), row.currency, row.date));
+	}
+
+	return [
+		{
+			currency: conversion.base,
+			amount: toMinorUnits(Number(amount)),
+			income: toMinorUnits(Number(income)),
+			expense: toMinorUnits(Number(expense)),
+			count: total,
+			skippedCount: skipped,
+		},
+	];
 }
 
 /** The transactions of one label, one currency, one sign and one category. */
@@ -694,6 +760,7 @@ export async function sumTransactionsByLabel(
 
 type ActivityRange = Pick<TransactionFilter, "from" | "to" | "tagIds"> & {
 	accountIds: readonly string[];
+	conversion?: RateBook | undefined;
 };
 
 /**
@@ -748,7 +815,12 @@ function countedInCashFlow(range: ActivityRange) {
  */
 export async function cashFlowByCategory(
 	deps: ServiceDeps,
-	range: { from: IsoDate; to: IsoDate; accountIds: readonly string[] },
+	range: {
+		from: IsoDate;
+		to: IsoDate;
+		accountIds: readonly string[];
+		conversion?: RateBook | undefined;
+	},
 ): Promise<CashFlowRow[]> {
 	const where = countedInCashFlow(range);
 
@@ -756,9 +828,30 @@ export async function cashFlowByCategory(
 		return [];
 	}
 
+	const positive = sql<number>`${entries.amount} > 0`;
+
+	if (range.conversion === undefined) {
+		const rows = await deps.db
+			.select({
+				categoryId: transactions.categoryId,
+				amount: sum(entries.amount).mapWith(Number),
+			})
+			.from(entries)
+			.innerJoin(transactions, eq(transactions.entryId, entries.id))
+			.leftJoin(asOutflow, eq(asOutflow.outflowTransactionId, entries.id))
+			.leftJoin(asInflow, eq(asInflow.inflowTransactionId, entries.id))
+			.where(where)
+			.groupBy(transactions.categoryId, positive);
+
+		return rows.map(toRecord);
+	}
+
 	const rows = await deps.db
 		.select({
+			date: entries.date,
+			currency: entries.currency,
 			categoryId: transactions.categoryId,
+			positive: positive.mapWith(Boolean),
 			amount: sum(entries.amount).mapWith(Number),
 		})
 		.from(entries)
@@ -766,9 +859,26 @@ export async function cashFlowByCategory(
 		.leftJoin(asOutflow, eq(asOutflow.outflowTransactionId, entries.id))
 		.leftJoin(asInflow, eq(asInflow.inflowTransactionId, entries.id))
 		.where(where)
-		.groupBy(transactions.categoryId, sql`${entries.amount} > 0`);
+		.groupBy(entries.date, entries.currency, transactions.categoryId, positive);
+	const totals = new Map<string, { categoryId: string | null; amount: bigint }>();
 
-	return rows.map(toRecord);
+	for (const row of rows) {
+		if (!range.conversion.has(row.currency)) {
+			continue;
+		}
+
+		const key = `${row.categoryId ?? ""}|${row.positive ? 1 : 0}`;
+		const total = totals.get(key) ?? { categoryId: row.categoryId, amount: 0n };
+		total.amount += BigInt(
+			range.conversion.convert(toMinorUnits(row.amount), row.currency, row.date),
+		);
+		totals.set(key, total);
+	}
+
+	return [...totals.values()].map(({ categoryId, amount }) => ({
+		categoryId,
+		amount: toMinorUnits(Number(amount)),
+	}));
 }
 
 /** `cashFlowByCategory`'s rows, each group also keyed by `key`, an expression of the entry's date. */
@@ -783,10 +893,32 @@ async function cashFlowKeyed(
 		return [];
 	}
 
+	const positive = sql<number>`${entries.amount} > 0`;
+
+	if (range.conversion === undefined) {
+		const rows = await deps.db
+			.select({
+				key,
+				categoryId: transactions.categoryId,
+				amount: sum(entries.amount).mapWith(Number),
+			})
+			.from(entries)
+			.innerJoin(transactions, eq(transactions.entryId, entries.id))
+			.leftJoin(asOutflow, eq(asOutflow.outflowTransactionId, entries.id))
+			.leftJoin(asInflow, eq(asInflow.inflowTransactionId, entries.id))
+			.where(where)
+			.groupBy(key, transactions.categoryId, positive);
+
+		return rows.map(toRecord);
+	}
+
 	const rows = await deps.db
 		.select({
 			key,
+			date: entries.date,
+			currency: entries.currency,
 			categoryId: transactions.categoryId,
+			positive: positive.mapWith(Boolean),
 			amount: sum(entries.amount).mapWith(Number),
 		})
 		.from(entries)
@@ -794,15 +926,33 @@ async function cashFlowKeyed(
 		.leftJoin(asOutflow, eq(asOutflow.outflowTransactionId, entries.id))
 		.leftJoin(asInflow, eq(asInflow.inflowTransactionId, entries.id))
 		.where(where)
-		.groupBy(key, transactions.categoryId, sql`${entries.amount} > 0`);
+		.groupBy(key, entries.date, entries.currency, transactions.categoryId, positive);
+	const totals = new Map<string, { key: string; categoryId: string | null; amount: bigint }>();
 
-	return rows.map(toRecord);
+	for (const row of rows) {
+		if (!range.conversion.has(row.currency)) {
+			continue;
+		}
+
+		const mapKey = JSON.stringify([row.key, row.categoryId, row.positive]);
+		const total = totals.get(mapKey) ?? { key: row.key, categoryId: row.categoryId, amount: 0n };
+		total.amount += BigInt(
+			range.conversion.convert(toMinorUnits(row.amount), row.currency, row.date),
+		);
+		totals.set(mapKey, total);
+	}
+
+	return [...totals.values()].map(({ key: groupKey, categoryId, amount }) => ({
+		key: groupKey,
+		categoryId,
+		amount: toMinorUnits(Number(amount)),
+	}));
 }
 
 /** The same counted rows, also grouped by the month in which their period starts. */
 export async function cashFlowByMonth(
 	deps: ServiceDeps,
-	range: { to?: IsoDate; accountIds: readonly string[] },
+	range: { to?: IsoDate; accountIds: readonly string[]; conversion?: RateBook | undefined },
 	startDay = 1,
 ): Promise<(CashFlowRow & { month: IsoMonth })[]> {
 	// Shifting by startDay - 1 makes the first day of a budget period day one
@@ -855,8 +1005,28 @@ export async function activityByCategory(
 		return [];
 	}
 
+	if (range.conversion === undefined) {
+		const rows = await deps.db
+			.select({
+				categoryId: transactions.categoryId,
+				outflow: outflowKey.mapWith(Boolean),
+				amount: sum(entries.amount).mapWith(Number),
+				count: count(),
+			})
+			.from(entries)
+			.innerJoin(transactions, eq(transactions.entryId, entries.id))
+			.leftJoin(asOutflow, eq(asOutflow.outflowTransactionId, entries.id))
+			.leftJoin(asInflow, eq(asInflow.inflowTransactionId, entries.id))
+			.where(where)
+			.groupBy(transactions.categoryId, outflowKey);
+
+		return rows.map(toRecord);
+	}
+
 	const rows = await deps.db
 		.select({
+			date: entries.date,
+			currency: entries.currency,
 			categoryId: transactions.categoryId,
 			outflow: outflowKey.mapWith(Boolean),
 			amount: sum(entries.amount).mapWith(Number),
@@ -867,9 +1037,37 @@ export async function activityByCategory(
 		.leftJoin(asOutflow, eq(asOutflow.outflowTransactionId, entries.id))
 		.leftJoin(asInflow, eq(asInflow.inflowTransactionId, entries.id))
 		.where(where)
-		.groupBy(transactions.categoryId, outflowKey);
+		.groupBy(entries.date, entries.currency, transactions.categoryId, outflowKey);
+	const totals = new Map<
+		string,
+		{ categoryId: string | null; outflow: boolean; amount: bigint; count: number }
+	>();
 
-	return rows.map(toRecord);
+	for (const row of rows) {
+		if (!range.conversion.has(row.currency)) {
+			continue;
+		}
+
+		const key = `${row.categoryId ?? ""}|${row.outflow ? 1 : 0}`;
+		const total = totals.get(key) ?? {
+			categoryId: row.categoryId,
+			outflow: row.outflow,
+			amount: 0n,
+			count: 0,
+		};
+		total.amount += BigInt(
+			range.conversion.convert(toMinorUnits(row.amount), row.currency, row.date),
+		);
+		total.count += row.count;
+		totals.set(key, total);
+	}
+
+	return [...totals.values()].map(({ categoryId, outflow, amount, count: totalCount }) => ({
+		categoryId,
+		outflow,
+		amount: toMinorUnits(Number(amount)),
+		count: totalCount,
+	}));
 }
 
 /**
@@ -879,30 +1077,71 @@ export async function activityByCategory(
  */
 export async function activityTrades(
 	deps: ServiceDeps,
-	range: { from: IsoDate; to: IsoDate; accountIds: readonly string[] },
+	range: {
+		from: IsoDate;
+		to: IsoDate;
+		accountIds: readonly string[];
+		conversion?: RateBook | undefined;
+	},
 ): Promise<Omit<ActivityRow, "categoryId">[]> {
 	if (range.accountIds.length === 0) {
 		return [];
 	}
 
+	const where = and(
+		inArray(entries.accountId, [...range.accountIds]),
+		gte(entries.date, range.from),
+		lte(entries.date, range.to),
+	);
+
+	if (range.conversion === undefined) {
+		const rows = await deps.db
+			.select({
+				outflow: outflowKey.mapWith(Boolean),
+				amount: sum(entries.amount).mapWith(Number),
+				count: count(),
+			})
+			.from(trades)
+			.innerJoin(entries, eq(entries.id, trades.entryId))
+			.where(where)
+			.groupBy(outflowKey);
+
+		return rows.map(toRecord);
+	}
+
 	const rows = await deps.db
 		.select({
+			date: entries.date,
+			currency: entries.currency,
 			outflow: outflowKey.mapWith(Boolean),
 			amount: sum(entries.amount).mapWith(Number),
 			count: count(),
 		})
 		.from(trades)
 		.innerJoin(entries, eq(entries.id, trades.entryId))
-		.where(
-			and(
-				inArray(entries.accountId, [...range.accountIds]),
-				gte(entries.date, range.from),
-				lte(entries.date, range.to),
-			),
-		)
-		.groupBy(outflowKey);
+		.where(where)
+		.groupBy(entries.date, entries.currency, outflowKey);
+	const totals = new Map<string, { outflow: boolean; amount: bigint; count: number }>();
 
-	return rows.map(toRecord);
+	for (const row of rows) {
+		if (!range.conversion.has(row.currency)) {
+			continue;
+		}
+
+		const key = row.outflow ? "1" : "0";
+		const total = totals.get(key) ?? { outflow: row.outflow, amount: 0n, count: 0 };
+		total.amount += BigInt(
+			range.conversion.convert(toMinorUnits(row.amount), row.currency, row.date),
+		);
+		total.count += row.count;
+		totals.set(key, total);
+	}
+
+	return [...totals.values()].map(({ outflow, amount, count: totalCount }) => ({
+		outflow,
+		amount: toMinorUnits(Number(amount)),
+		count: totalCount,
+	}));
 }
 
 /**
@@ -920,9 +1159,30 @@ export async function transactionsByCategoryMonth(
 	}
 
 	const month = sql<IsoMonth>`substr(${entries.date}, 1, 7)`;
+
+	if (range.conversion === undefined) {
+		const rows = await deps.db
+			.select({
+				month,
+				categoryId: transactions.categoryId,
+				outflow: outflowKey.mapWith(Boolean),
+				amount: sum(entries.amount).mapWith(Number),
+			})
+			.from(entries)
+			.innerJoin(transactions, eq(transactions.entryId, entries.id))
+			.leftJoin(asOutflow, eq(asOutflow.outflowTransactionId, entries.id))
+			.leftJoin(asInflow, eq(asInflow.inflowTransactionId, entries.id))
+			.where(where)
+			.groupBy(month, transactions.categoryId, outflowKey);
+
+		return rows.map(toRecord);
+	}
+
 	const rows = await deps.db
 		.select({
 			month,
+			date: entries.date,
+			currency: entries.currency,
 			categoryId: transactions.categoryId,
 			outflow: outflowKey.mapWith(Boolean),
 			amount: sum(entries.amount).mapWith(Number),
@@ -932,9 +1192,36 @@ export async function transactionsByCategoryMonth(
 		.leftJoin(asOutflow, eq(asOutflow.outflowTransactionId, entries.id))
 		.leftJoin(asInflow, eq(asInflow.inflowTransactionId, entries.id))
 		.where(where)
-		.groupBy(month, transactions.categoryId, outflowKey);
+		.groupBy(month, entries.date, entries.currency, transactions.categoryId, outflowKey);
+	const totals = new Map<
+		string,
+		{ month: IsoMonth; categoryId: string | null; outflow: boolean; amount: bigint }
+	>();
 
-	return rows.map(toRecord);
+	for (const row of rows) {
+		if (!range.conversion.has(row.currency)) {
+			continue;
+		}
+
+		const key = JSON.stringify([row.month, row.categoryId, row.outflow]);
+		const total = totals.get(key) ?? {
+			month: row.month,
+			categoryId: row.categoryId,
+			outflow: row.outflow,
+			amount: 0n,
+		};
+		total.amount += BigInt(
+			range.conversion.convert(toMinorUnits(row.amount), row.currency, row.date),
+		);
+		totals.set(key, total);
+	}
+
+	return [...totals.values()].map(({ month: groupMonth, categoryId, outflow, amount }) => ({
+		month: groupMonth,
+		categoryId,
+		outflow,
+		amount: toMinorUnits(Number(amount)),
+	}));
 }
 
 /** The largest comparable expenses, including one-time expenses and individual split lines. */
@@ -949,15 +1236,49 @@ export async function biggestExpenses(
 	}
 
 	const amount = sql<number>`abs(${entries.amount})`;
+	const common = and(
+		where,
+		// The transfer's outflow is the expense, even on an import with a reversed sign.
+		or(
+			outflowKey,
+			and(inArray(asOutflow.kind, [...EXPENSE_TRANSFER_KINDS]), not(eq(entries.amount, 0))),
+		),
+		or(
+			isNull(transactions.investmentActivityLabel),
+			notInArray(transactions.investmentActivityLabel, [...INTERNAL_MOVEMENT_LABELS]),
+		),
+	);
 
-	return deps.db
+	if (range.conversion === undefined) {
+		return deps.db
+			.select({
+				id: entries.id,
+				date: entries.date,
+				label: transactions.label,
+				categoryId: transactions.categoryId,
+				accountName: accounts.name,
+				amount: amount.mapWith(toMinorUnits),
+				oneTime: transactions.oneTime,
+			})
+			.from(entries)
+			.innerJoin(transactions, eq(transactions.entryId, entries.id))
+			.innerJoin(accounts, eq(accounts.id, entries.accountId))
+			.leftJoin(asOutflow, eq(asOutflow.outflowTransactionId, entries.id))
+			.leftJoin(asInflow, eq(asInflow.inflowTransactionId, entries.id))
+			.where(and(common, eq(entries.currency, range.currency)))
+			.orderBy(desc(amount), desc(entries.date), asc(entries.id))
+			.limit(Math.max(...BIGGEST_EXPENSES_LIMITS));
+	}
+
+	const rows = await deps.db
 		.select({
 			id: entries.id,
 			date: entries.date,
 			label: transactions.label,
 			categoryId: transactions.categoryId,
 			accountName: accounts.name,
-			amount: amount.mapWith(toMinorUnits),
+			currency: entries.currency,
+			rawAmount: amount.mapWith(Number),
 			oneTime: transactions.oneTime,
 		})
 		.from(entries)
@@ -965,23 +1286,25 @@ export async function biggestExpenses(
 		.innerJoin(accounts, eq(accounts.id, entries.accountId))
 		.leftJoin(asOutflow, eq(asOutflow.outflowTransactionId, entries.id))
 		.leftJoin(asInflow, eq(asInflow.inflowTransactionId, entries.id))
-		.where(
-			and(
-				where,
-				eq(entries.currency, range.currency),
-				// The transfer's outflow is the expense, even on an import with a reversed sign.
-				or(
-					outflowKey,
-					and(inArray(asOutflow.kind, [...EXPENSE_TRANSFER_KINDS]), not(eq(entries.amount, 0))),
-				),
-				or(
-					isNull(transactions.investmentActivityLabel),
-					notInArray(transactions.investmentActivityLabel, [...INTERNAL_MOVEMENT_LABELS]),
-				),
-			),
+		.where(common);
+
+	return rows
+		.flatMap(({ currency, rawAmount, id, date, ...row }) =>
+			range.conversion!.has(currency)
+				? [
+						{
+							...row,
+							id,
+							date,
+							amount: range.conversion!.convert(toMinorUnits(rawAmount), currency, date),
+						},
+					]
+				: [],
 		)
-		.orderBy(desc(amount), desc(entries.date), asc(entries.id))
-		.limit(Math.max(...BIGGEST_EXPENSES_LIMITS));
+		.toSorted(
+			(a, b) => b.amount - a.amount || b.date.localeCompare(a.date) || a.id.localeCompare(b.id),
+		)
+		.slice(0, Math.max(...BIGGEST_EXPENSES_LIMITS));
 }
 
 /** Sure's `Current.family.transactions.any?`: whether any account holds a transaction. */
@@ -994,6 +1317,15 @@ export async function hasAnyTransaction(deps: ServiceDeps): Promise<boolean> {
 		.get();
 
 	return row !== undefined;
+}
+
+/** The oldest entry date of the whole ledger, without the caller's account scope. */
+export async function oldestLedgerEntryDate(
+	db: Pick<ServiceDeps["db"], "select">,
+): Promise<IsoDate | null> {
+	const [oldest] = await db.select({ date: min(entries.date) }).from(entries);
+
+	return oldest?.date ?? null;
 }
 
 /**
@@ -1035,99 +1367,211 @@ function sizeWhere(condition: SQL) {
  */
 export async function tradeTotals(
 	deps: ServiceDeps,
-	range: { accountIds: readonly string[]; from: IsoDate; to: IsoDate },
+	range: {
+		accountIds: readonly string[];
+		from: IsoDate;
+		to: IsoDate;
+		conversion?: RateBook | undefined;
+	},
 ): Promise<TradeTotals> {
 	if (range.accountIds.length === 0) {
 		return { contributions: 0n, withdrawals: 0n, trades: 0 };
 	}
 
+	const where = and(
+		inArray(entries.accountId, [...range.accountIds]),
+		gte(entries.date, range.from),
+		lte(entries.date, range.to),
+	);
+
+	if (range.conversion === undefined) {
+		const rows = await deps.db
+			.select({
+				contributions: sizeWhere(quantityAboveZero(trades.quantity)),
+				withdrawals: sizeWhere(
+					sql`(${quantityNotAboveZero(trades.quantity)} and ${quantityNotZero(trades.quantity)})`,
+				),
+				trades: count(),
+			})
+			.from(trades)
+			.innerJoin(entries, eq(entries.id, trades.entryId))
+			.where(where);
+
+		// An aggregate without `group by` answers exactly one row.
+		return rows.reduce<TradeTotals>(
+			(totals, row) => ({
+				contributions: totals.contributions + BigInt(row.contributions),
+				withdrawals: totals.withdrawals + BigInt(row.withdrawals),
+				trades: totals.trades + row.trades,
+			}),
+			{ contributions: 0n, withdrawals: 0n, trades: 0 },
+		);
+	}
+
 	const rows = await deps.db
 		.select({
-			contributions: sizeWhere(quantityAboveZero(trades.quantity)),
-			withdrawals: sizeWhere(
-				sql`(${quantityNotAboveZero(trades.quantity)} and ${quantityNotZero(trades.quantity)})`,
-			),
-			trades: count(),
+			date: entries.date,
+			currency: entries.currency,
+			amount: entries.amount,
+			contribution: sql<number>`${quantityAboveZero(trades.quantity)}`.mapWith(Boolean),
+			withdrawal:
+				sql<number>`(${quantityNotAboveZero(trades.quantity)} and ${quantityNotZero(trades.quantity)})`.mapWith(
+					Boolean,
+				),
 		})
 		.from(trades)
 		.innerJoin(entries, eq(entries.id, trades.entryId))
-		.where(
-			and(
-				inArray(entries.accountId, [...range.accountIds]),
-				gte(entries.date, range.from),
-				lte(entries.date, range.to),
-			),
-		);
+		.where(where);
+	let contributions = 0n;
+	let withdrawals = 0n;
 
-	// An aggregate without `group by` answers exactly one row.
-	return rows.reduce<TradeTotals>(
-		(totals, row) => ({
-			contributions: totals.contributions + BigInt(row.contributions),
-			withdrawals: totals.withdrawals + BigInt(row.withdrawals),
-			trades: totals.trades + row.trades,
-		}),
-		{ contributions: 0n, withdrawals: 0n, trades: 0 },
-	);
+	for (const row of rows) {
+		if (!range.conversion.has(row.currency)) {
+			continue;
+		}
+
+		const converted = BigInt(
+			range.conversion.convert(toMinorUnits(row.amount), row.currency, row.date),
+		);
+		const size = converted < 0n ? -converted : converted;
+
+		if (row.contribution) {
+			contributions += size;
+		}
+
+		if (row.withdrawal) {
+			withdrawals += size;
+		}
+	}
+
+	return { contributions, withdrawals, trades: rows.length };
 }
 
 /** Labeled cash funding, separate from trades and including tax-advantaged accounts. */
 export async function investmentFunding(
 	deps: ServiceDeps,
-	range: { accountIds: readonly string[]; from: IsoDate; to: IsoDate },
+	range: {
+		accountIds: readonly string[];
+		from: IsoDate;
+		to: IsoDate;
+		conversion?: RateBook | undefined;
+	},
 ) {
 	if (range.accountIds.length === 0) {
 		return { contributions: 0n, withdrawals: 0n };
 	}
+
+	const where = and(
+		inArray(entries.accountId, [...range.accountIds]),
+		gte(entries.date, range.from),
+		lte(entries.date, range.to),
+		eq(transactions.excluded, false),
+		eq(transactions.pending, false),
+		eq(transactions.oneTime, false),
+		notSplitParent,
+		inArray(transactions.investmentActivityLabel, ["Contribution", "Withdrawal"]),
+		or(isNull(asOutflow.id), eq(asOutflow.kind, "investment_contribution")),
+		or(isNull(asInflow.id), eq(asInflow.kind, "investment_contribution")),
+	);
+
+	if (range.conversion === undefined) {
+		const rows = await deps.db
+			.select({
+				label: transactions.investmentActivityLabel,
+				amount: sql<string>`cast(sum(${entries.amount}) as text)`,
+			})
+			.from(entries)
+			.innerJoin(transactions, eq(transactions.entryId, entries.id))
+			.leftJoin(asOutflow, eq(asOutflow.outflowTransactionId, entries.id))
+			.leftJoin(asInflow, eq(asInflow.inflowTransactionId, entries.id))
+			.where(where)
+			.groupBy(transactions.investmentActivityLabel);
+		const absolute = (label: string) => {
+			const value = BigInt(rows.find((row) => row.label === label)?.amount ?? "0");
+			return value < 0n ? -value : value;
+		};
+		return { contributions: absolute("Contribution"), withdrawals: absolute("Withdrawal") };
+	}
+
 	const rows = await deps.db
 		.select({
 			label: transactions.investmentActivityLabel,
-			amount: sql<string>`cast(sum(${entries.amount}) as text)`,
+			date: entries.date,
+			currency: entries.currency,
+			amount: entries.amount,
 		})
 		.from(entries)
 		.innerJoin(transactions, eq(transactions.entryId, entries.id))
 		.leftJoin(asOutflow, eq(asOutflow.outflowTransactionId, entries.id))
 		.leftJoin(asInflow, eq(asInflow.inflowTransactionId, entries.id))
-		.where(
-			and(
-				inArray(entries.accountId, [...range.accountIds]),
-				gte(entries.date, range.from),
-				lte(entries.date, range.to),
-				eq(transactions.excluded, false),
-				eq(transactions.pending, false),
-				eq(transactions.oneTime, false),
-				notSplitParent,
-				inArray(transactions.investmentActivityLabel, ["Contribution", "Withdrawal"]),
-				or(isNull(asOutflow.id), eq(asOutflow.kind, "investment_contribution")),
-				or(isNull(asInflow.id), eq(asInflow.kind, "investment_contribution")),
-			),
-		)
-		.groupBy(transactions.investmentActivityLabel);
+		.where(where);
+	const sums = new Map<string, bigint>([
+		["Contribution", 0n],
+		["Withdrawal", 0n],
+	]);
+
+	for (const row of rows) {
+		if (!range.conversion.has(row.currency)) {
+			continue;
+		}
+
+		const label = row.label!;
+		sums.set(
+			label,
+			sums.get(label)! +
+				BigInt(range.conversion.convert(toMinorUnits(row.amount), row.currency, row.date)),
+		);
+	}
 	const absolute = (label: string) => {
-		const value = BigInt(rows.find((row) => row.label === label)?.amount ?? "0");
+		const value = sums.get(label)!;
 		return value < 0n ? -value : value;
 	};
+
 	return { contributions: absolute("Contribution"), withdrawals: absolute("Withdrawal") };
 }
 
 /** Signed trade cash flows for Sure's telescoping period market return. Income has zero quantity. */
 export async function investmentMarketFlows(
 	deps: ServiceDeps,
-	range: { accountIds: readonly string[]; from: IsoDate; to: IsoDate },
+	range: {
+		accountIds: readonly string[];
+		from: IsoDate;
+		to: IsoDate;
+		conversion?: RateBook | undefined;
+	},
 ): Promise<bigint> {
 	if (range.accountIds.length === 0) {
 		return 0n;
 	}
+
+	const where = and(
+		inArray(entries.accountId, [...range.accountIds]),
+		gte(entries.date, range.from),
+		lte(entries.date, range.to),
+		quantityNotZero(trades.quantity),
+	);
+
+	if (range.conversion === undefined) {
+		const rows = await deps.db
+			.select({ amount: sql<string>`cast(coalesce(sum(${entries.amount}), 0) as text)` })
+			.from(entries)
+			.innerJoin(trades, eq(trades.entryId, entries.id))
+			.where(where);
+		return rows.reduce((total, row) => total + BigInt(row.amount), 0n);
+	}
+
 	const rows = await deps.db
-		.select({ amount: sql<string>`cast(coalesce(sum(${entries.amount}), 0) as text)` })
+		.select({ date: entries.date, currency: entries.currency, amount: entries.amount })
 		.from(entries)
 		.innerJoin(trades, eq(trades.entryId, entries.id))
-		.where(
-			and(
-				inArray(entries.accountId, [...range.accountIds]),
-				gte(entries.date, range.from),
-				lte(entries.date, range.to),
-				quantityNotZero(trades.quantity),
-			),
-		);
-	return rows.reduce((total, row) => total + BigInt(row.amount), 0n);
+		.where(where);
+
+	return rows.reduce(
+		(total, row) =>
+			range.conversion!.has(row.currency)
+				? total +
+					BigInt(range.conversion!.convert(toMinorUnits(row.amount), row.currency, row.date))
+				: total,
+		0n,
+	);
 }

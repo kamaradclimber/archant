@@ -93,6 +93,7 @@ const KEPT = [
 	"__drizzle_migrations",
 	"assistant_calls",
 	"auth_accounts",
+	"exchange_rates",
 	"goals",
 	"invitations",
 	"jwks",

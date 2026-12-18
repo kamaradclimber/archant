@@ -18,6 +18,7 @@ import { validationError } from "../lib/zod-error.ts";
 import { costBasisSchema } from "../schemas/holdings.ts";
 import { accountScope, requireAccount } from "./account-access.ts";
 import { getAccount } from "./accounts.ts";
+import { loadRates } from "./exchange-rates.ts";
 import { balanceOn } from "./ledger/balances.ts";
 import {
 	currentHoldings,
@@ -214,14 +215,24 @@ export async function listHoldings(
 			byName.compare(a.account.name, b.account.name) ||
 			a.account.id.localeCompare(b.account.id),
 	);
+	const rates = await loadRates(
+		deps.db,
+		currency,
+		holdings.map((holding) => holding.account.currency),
+	);
 
 	return {
 		holdings,
 		currency,
 		totalValue: toMinorUnits(
-			holdings
-				.filter((holding) => holding.account.currency === currency)
-				.reduce((sum, holding) => sum + holding.amount, 0),
+			holdings.reduce(
+				(sum, holding) =>
+					sum +
+					(rates.has(holding.account.currency)
+						? rates.convert(holding.amount, holding.account.currency, holding.date)
+						: 0),
+				0,
+			),
 		),
 	};
 }

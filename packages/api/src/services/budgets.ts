@@ -71,6 +71,7 @@ import {
 import { UNCATEGORISED } from "../schemas/transactions.ts";
 import { accountScope } from "./account-access.ts";
 import { assertBudgetWrite, budgetScope } from "./budget-access.ts";
+import { conversionOf } from "./exchange-rates.ts";
 import { cashFlowByDay, oldestEntryDate } from "./ledger/queries.ts";
 import { budgetBillReservations } from "./recurring/budget-reservations.ts";
 import {
@@ -259,11 +260,12 @@ async function chainOf(
 		(last, month) => (month.endDate > last ? month.endDate : last),
 		first.endDate,
 	);
-	const { counted } = await cashFlowAccounts(deps);
+	const { counted, rates } = await cashFlowAccounts(deps);
 	const history = await cashFlowByDay(deps, {
 		from: first.startDate,
 		to,
 		accountIds: counted.map((row) => row.id),
+		conversion: conversionOf(rates, counted),
 	});
 	const byDay = new Map<IsoDate, CashFlowRow[]>();
 

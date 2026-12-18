@@ -31,6 +31,7 @@ import {
 	roundHalfUp,
 } from "../../domain/recurring/occurrences.ts";
 import { monthlyEquivalent, monthlyRollup } from "../../domain/recurring/schedule.ts";
+import { loadRates } from "../exchange-rates.ts";
 import { paymentEntries } from "../ledger/recurring.ts";
 import { KEYS_PER_LOOKUP, inSequence } from "../ledger/shared.ts";
 import { getReportingCurrency } from "../settings.ts";
@@ -308,8 +309,21 @@ async function subscriptionRollup(
 	const currency = await getReportingCurrency(db);
 	const active = rows.filter((row) => row.status === "active");
 	const repeating = active.filter((row) => row.frequency.key !== ONCE_PRESET);
-	const counted = repeating.filter((row) => row.currency === currency);
-	const sums = active.length === 0 ? null : monthlyRollup(counted);
+	const rates = await loadRates(
+		db,
+		currency,
+		repeating.map((row) => row.currency),
+	);
+	const counted = repeating.filter((row) => rates.has(row.currency));
+	const sums =
+		active.length === 0
+			? null
+			: monthlyRollup(
+					counted.map((row) => ({
+						rules: row.rules,
+						amount: rates.convert(row.amount, row.currency, day),
+					})),
+				);
 
 	return {
 		currency,
@@ -317,7 +331,7 @@ async function subscriptionRollup(
 		monthly: sums?.monthly ?? null,
 		annual: sums?.annual ?? null,
 		leftOut: repeating
-			.filter((row) => row.currency !== currency)
+			.filter((row) => !rates.has(row.currency))
 			.map((row) => ({ id: row.id, name: displayName(row) })),
 		priceChanges: await priceChangesWhere(
 			db,

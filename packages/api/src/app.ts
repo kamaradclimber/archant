@@ -5,6 +5,7 @@ import type { AccountActor } from "./services/account-access.ts";
 import type { Auth } from "./services/auth.ts";
 import type { BankConnectionDeps } from "./services/bank-connections.ts";
 import type { ServiceDeps } from "./services/deps.ts";
+import type { ExchangeRateDeps } from "./services/exchange-rates.ts";
 import type { PriceDeps } from "./services/securities.ts";
 import type { Reservation, SignInCeilingOptions } from "./services/sign-in-failures.ts";
 import type { SureImportLimits } from "./services/sure-import-preflight.ts";
@@ -41,6 +42,7 @@ import { budgetsRoutes } from "./routes/budgets.ts";
 import { categoriesRoutes } from "./routes/categories.ts";
 import { csvImportsRoutes } from "./routes/csv-imports.ts";
 import { dashboardRoutes } from "./routes/dashboard.ts";
+import { exchangeRatesRoutes } from "./routes/exchange-rates.ts";
 import { exportRoutes } from "./routes/export.ts";
 import { financialDataRoutes } from "./routes/financial-data.ts";
 import { goalsRoutes } from "./routes/goals.ts";
@@ -50,6 +52,7 @@ import { invitationsRoutes } from "./routes/invitations.ts";
 import { membersRoutes } from "./routes/members.ts";
 import { merchantsRoutes } from "./routes/merchants.ts";
 import { authenticateBearerBeforeCsrf, requireSession } from "./routes/middleware/auth.ts";
+import { dailyExchangeRates } from "./routes/middleware/daily-exchange-rates.ts";
 import { dailyPrices } from "./routes/middleware/daily-prices.ts";
 import { dailyRecurring } from "./routes/middleware/daily-recurring.ts";
 import { dailySync } from "./routes/middleware/daily-sync.ts";
@@ -93,7 +96,8 @@ import {
 
 export type AppDeps = ServiceDeps &
 	BankConnectionDeps &
-	PriceDeps & {
+	PriceDeps &
+	ExchangeRateDeps & {
 		/** `$client` too, for the statistics a large import refreshes. */
 		db: Pick<Database, "$client">;
 		logger: Logger;
@@ -359,6 +363,7 @@ function createApi(deps: AppDeps) {
 		.route("/financial-data", financialDataRoutes(deps))
 		.route("/bank-connections", bankConnectionsRoutes(deps))
 		.route("/prices", pricesRoutes(deps))
+		.route("/exchange-rates", exchangeRatesRoutes(deps))
 		.route("/securities", securitiesRoutes(deps))
 		.route("/sync", syncRoutes(deps))
 		.route("/setup", setupRoutes(deps))
@@ -584,6 +589,7 @@ export function createApp(defaults: AppDeps) {
 		.use("/api/*", except(["/api/setup", "/api/health", "/api/sync"], inHouseholdTimeZone))
 		.use("/api/*", dailySync(deps))
 		.use("/api/*", dailyPrices(deps))
+		.use("/api/*", dailyExchangeRates(deps))
 		.use("/api/*", dailyRecurring(deps))
 		.use("/api/*", monthlyReserveTargets(deps))
 		.use(

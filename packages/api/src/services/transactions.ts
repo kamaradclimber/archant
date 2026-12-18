@@ -50,6 +50,7 @@ import { accountIds, accountScope, requireAccount, requireEntry } from "./accoun
 import { currencyOf, getAccount } from "./accounts.ts";
 import { budgetDeps } from "./budget-access.ts";
 import { withChildren } from "./categories.ts";
+import { loadRates } from "./exchange-rates.ts";
 import {
 	dismissDuplicate as dismissLedgerDuplicate,
 	dismissPostedMatch as dismissLedgerPostedMatch,
@@ -429,7 +430,9 @@ export async function transactionTotals(
 	query: TransactionTotalsRequest & Pick<NamedFilterRequest, "names">,
 ): Promise<TransactionTotals> {
 	const currency = await getReportingCurrency(deps.db);
-	const sums = await sumTransactions(deps, await filterOf(deps, query));
+	const rates = await loadRates(deps.db, currency);
+	const conversion = rates.foreign ? rates : undefined;
+	const sums = await sumTransactions(deps, await filterOf(deps, query), conversion);
 	const counted = sums.find((row) => row.currency === currency);
 
 	return {
@@ -439,9 +442,12 @@ export async function transactionTotals(
 			income: counted?.income ?? toMinorUnits(0),
 			expense: counted?.expense ?? toMinorUnits(0),
 			currency,
-			skippedCount: sums
-				.filter((row) => row.currency !== currency)
-				.reduce((skipped, row) => skipped + row.count, 0),
+			skippedCount:
+				conversion === undefined
+					? sums
+							.filter((row) => row.currency !== currency)
+							.reduce((skipped, row) => skipped + row.count, 0)
+					: (counted?.skippedCount ?? 0),
 		},
 	};
 }

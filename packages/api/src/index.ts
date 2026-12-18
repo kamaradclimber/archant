@@ -210,6 +210,7 @@ const app = createApp({
 	seedAtSetup: true,
 	version: env.APP_VERSION,
 	priceApiUrl: env.YAHOO_FINANCE_URL,
+	exchangeRateApiUrl: env.EXCHANGE_RATE_API_URL,
 	sureImport: {
 		maxBytes: env.SURE_IMPORT_MAX_NDJSON_SIZE_MB * 1024 * 1024,
 		maxRows: env.SURE_IMPORT_MAX_ROWS,

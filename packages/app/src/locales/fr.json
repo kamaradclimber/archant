@@ -3829,6 +3829,23 @@
 			"lastError": "La dernière mise à jour a échoué : {{error}}",
 			"done": "Cours mis à jour.",
 			"failed": "Mise à jour terminée avec une erreur."
+		},
+		"rates": {
+			"title": "Taux de change",
+			"label": "Récupérer les taux de change chaque jour",
+			"disclosure": "Activée, Archant demande les taux de référence quotidiens à la BCE via Frankfurter ({{host}}) à la première visite de la journée et quand vous les mettez à jour. Le fournisseur apprend les devises du foyer, jamais un montant. Les comptes tenus dans une autre devise que la devise de référence sont alors convertis dans les totaux, à chaque date.",
+			"off": "Désactivée, les comptes tenus dans une autre devise que la devise de référence restent hors des totaux.",
+			"enabled": "Récupération des taux de change activée.",
+			"disabled": "Récupération des taux de change désactivée."
+		},
+		"ratesUpdate": {
+			"submit": "Mettre à jour les taux",
+			"running": "Mise à jour en cours",
+			"last": "Dernière mise à jour : {{when}}",
+			"never": "Jamais mis à jour",
+			"lastError": "La dernière mise à jour a échoué : {{error}}",
+			"done": "Taux de change mis à jour.",
+			"failed": "Mise à jour terminée avec une erreur."
 		}
 	},
 	"data": {
@@ -4193,6 +4210,9 @@
 		"PRICE_UPDATE_IN_PROGRESS": "Mise à jour des cours déjà en cours.",
 		"PRICE_PROVIDER_ERROR": "Yahoo Finance n'a pas répondu correctement. Réessayez plus tard.",
 		"PRICE_UNAVAILABLE": "Yahoo Finance n'a pas de cours pour au moins un titre. Après cinq échecs de suite, un titre n'est plus mis à jour que par ce bouton.",
+		"EXCHANGE_RATES_DISABLED": "La récupération des taux de change est désactivée. Activez-la pour convertir les comptes tenus dans une autre devise.",
+		"EXCHANGE_RATE_UPDATE_IN_PROGRESS": "Mise à jour des taux de change déjà en cours.",
+		"EXCHANGE_RATE_PROVIDER_ERROR": "Frankfurter (BCE) n'a pas répondu correctement. Réessayez plus tard.",
 		"fields": {
 			"duplicate_open_pledge": "Une promesse du même montant est déjà en attente sur ce compte.",
 			"pledge_goal_inactive": "Seul un objectif actif peut recevoir une promesse.",

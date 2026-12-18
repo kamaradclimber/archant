@@ -127,6 +127,33 @@ describe("positionFigures", () => {
 		).toEqual({ bookValue: null, gain: null, gainPercent: null, weight: -60_000_000 });
 	});
 
+	it("uses a pre-converted book value when the row was converted to the reporting currency", () => {
+		expect(
+			positionFigures(
+				{
+					quantity: q("100"),
+					amount: toMinorUnits(600),
+					costBasis: toMicros(50_000_000),
+					bookValue: 400n,
+				},
+				total,
+				"EUR",
+			),
+		).toEqual({ bookValue: 400, gain: 200, gainPercent: 50_000_000, weight: 60_000 });
+		expect(
+			positionFigures(
+				{
+					quantity: q("100"),
+					amount: toMinorUnits(600),
+					costBasis: null,
+					bookValue: null,
+				},
+				total,
+				"EUR",
+			),
+		).toEqual({ bookValue: null, gain: null, gainPercent: null, weight: 60_000 });
+	});
+
 	it("gives no percentage past what a number holds exactly", () => {
 		// A gain of a million euros on a book value of one cent.
 		expect(

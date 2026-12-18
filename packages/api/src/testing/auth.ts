@@ -120,6 +120,8 @@ export function buildTestApp(
 		sureImport: network.sureImport,
 		// `YAHOO_FINANCE_URL`'s default, which msw answers, as `testing/yahoo.ts`.
 		priceApiUrl: "https://query1.finance.yahoo.com",
+		// `EXCHANGE_RATE_API_URL`'s default, which msw answers once rates are enabled.
+		exchangeRateApiUrl: "https://api.frankfurter.dev/v1",
 		...NO_BANK,
 		...bank,
 		redirectUrl: `${TEST_ORIGIN}/settings/banks/callback`,

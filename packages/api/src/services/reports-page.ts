@@ -3,6 +3,7 @@ import type { CashFlowCategory } from "../domain/cash-flow.ts";
 import type { IsoDate, IsoMonth } from "../domain/dates.ts";
 import type { ReportsPageQuery } from "../schemas/reports.ts";
 import type { ServiceDeps } from "./deps.ts";
+import type { RateBook } from "./exchange-rates.ts";
 import type { ActivityRow } from "./ledger/queries.ts";
 
 import { eq } from "drizzle-orm";
@@ -27,6 +28,7 @@ import { accountScope } from "./account-access.ts";
 import { listAccounts } from "./accounts.ts";
 import { budgetDeps } from "./budget-access.ts";
 import { getBudget } from "./budgets.ts";
+import { conversionOf, loadRates } from "./exchange-rates.ts";
 import { csv, textCell } from "./export.ts";
 import {
 	activityByCategory,
@@ -172,7 +174,11 @@ async function cashFlowFigures(
 	deps: ServiceDeps,
 	period: ReportPeriod,
 	asOf: IsoDate,
-	scope: { accountIds: readonly string[]; tagIds: readonly string[] | undefined },
+	scope: {
+		accountIds: readonly string[];
+		tagIds: readonly string[] | undefined;
+		conversion?: RateBook | undefined;
+	},
 	allCategories: readonly CashFlowCategory[],
 ): Promise<Pick<ReportsPage, "summary" | "trends">> {
 	const trendsFrom = monthRange(period.from.slice(0, 7)).from;
@@ -331,13 +337,11 @@ async function netWorthOf(
 		}),
 		listAccounts(deps),
 	]);
+	const rates = await loadRates(deps.db, list.reportingCurrency);
 	const reported = list.groups
 		.flatMap((group) => group.accounts)
 		.filter(
-			(account) =>
-				account.active &&
-				!account.excludedFromReports &&
-				account.currency === list.reportingCurrency,
+			(account) => account.active && !account.excludedFromReports && rates.has(account.currency),
 		);
 	const groupsOf = (classification: Classification): AccountTypeTotal[] =>
 		ACCOUNT_TYPE_IDS.filter((type) => classificationOf(type) === classification)
@@ -346,7 +350,10 @@ async function netWorthOf(
 				total: toMinorUnits(
 					reported
 						.filter((account) => account.type === type)
-						.reduce((sum, account) => sum + account.balance, 0),
+						.reduce(
+							(sum, account) => sum + rates.convert(account.balance, account.currency, asOf),
+							0,
+						),
 				),
 			}))
 			.filter((group) => group.total !== 0);
@@ -397,14 +404,16 @@ export async function getReportsPage(
 ): Promise<ReportsPage> {
 	const asOf = today(deps.timeZone);
 	const period = reportPeriod(query.periodType, query.startDate, query.endDate, asOf);
-	const [{ currency, counted }, allCategories, netWorth, flags, investments] = await Promise.all([
-		cashFlowAccounts(deps),
-		breakdownCategories(deps),
-		netWorthOf(deps, period, asOf),
-		hasAny(deps),
-		getReportInvestments(deps, period),
-	]);
-	const scope = { accountIds: counted.map((row) => row.id), tagIds: query.tag };
+	const [{ currency, counted, rates }, allCategories, netWorth, flags, investments] =
+		await Promise.all([
+			cashFlowAccounts(deps),
+			breakdownCategories(deps),
+			netWorthOf(deps, period, asOf),
+			hasAny(deps),
+			getReportInvestments(deps, period),
+		]);
+	const conversion = conversionOf(rates, counted);
+	const scope = { accountIds: counted.map((row) => row.id), tagIds: query.tag, conversion };
 	const range = { ...scope, from: period.from, to: period.to };
 	const [rows, trades, expenses, figures] = await Promise.all([
 		activityByCategory(deps, range),
@@ -489,7 +498,7 @@ export async function getReportsCsv(
 ): Promise<{ fileName: string; body: string }> {
 	const asOf = today(deps.timeZone);
 	const period = reportPeriod(query.periodType, query.startDate, query.endDate, asOf);
-	const [{ currency, counted }, allCategories, locale] = await Promise.all([
+	const [{ currency, counted, rates }, allCategories, locale] = await Promise.all([
 		cashFlowAccounts(deps),
 		breakdownCategories(deps),
 		csvLocale(deps, reader.userId, reader.acceptLanguage),
@@ -499,6 +508,7 @@ export async function getReportsCsv(
 		to: period.to,
 		accountIds: counted.map((row) => row.id),
 		tagIds: query.tag,
+		conversion: conversionOf(rates, counted),
 	});
 	const names = new Map(allCategories.map((category) => [category.id, category.name]));
 	const sides = { income: new Map<string, CsvLine>(), expense: new Map<string, CsvLine>() };

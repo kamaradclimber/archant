@@ -97,11 +97,11 @@ Archant SHALL show available, earmarked and free cash beside the budget.
 - **WHEN** they are computed
 - **THEN** « Disponible en cash » sums today's balances of the active current and savings accounts included in reports, Sure's `Budget#cash_accounts` on `Depository`, an investment account's cash left out; « Déjà fléché vers des objectifs » sums the backing within those accounts of every goal neither completed nor archived, a whole-balance link counting the remainder it claims, as `earmarked_for_goals` through `Goal#backing_within`; « Réellement libre » is the difference floored at zero, as `free_cash`.
 
-#### Scenario: Skip a foreign-currency account
+#### Scenario: Convert or skip a foreign-currency account
 
 - **GIVEN** an account in another currency than the reporting one
 - **WHEN** the panel sums
-- **THEN** it counts in none of the three, as every Archant total until exchange rates exist (AD-6).
+- **THEN** it converts the account at today's stored rate when one exists, and counts it in none of the three when no rate exists (AD-6).
 
 #### Scenario: Keep budget totals independent
 
@@ -125,11 +125,11 @@ Archant SHALL show outstanding qualifying bill payments on the corresponding bud
 - **WHEN** the reservation sums
 - **THEN** it reserves nothing, as Sure's `bills_reservation` takes active series with `destination_account_id` empty and a positive amount, due in the period; a reservation of zero shows no line.
 
-#### Scenario: Explain omitted foreign-currency bills
+#### Scenario: Reserve or explain foreign-currency bills
 
 - **GIVEN** a bill in another currency than the budget
 - **WHEN** the reservation sums
-- **THEN** it is left out and counted, the envelope reading « 1 facture n'est pas réservée, aucun taux de change disponible », Sure's `bills_reserved_unconvertible`, since Archant holds no exchange rate (AD-6).
+- **THEN** it reserves the amount converted at the latest stored rate on or before its due date when one exists; without a rate it is left out and counted, the envelope reading « 1 facture n'est pas réservée, aucun taux de change disponible », Sure's `bills_reserved_unconvertible` (AD-6).
 
 #### Scenario: Keep envelope totals independent
 

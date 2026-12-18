@@ -37,6 +37,7 @@ import { AppError } from "../lib/errors.ts";
 import { validationError } from "../lib/zod-error.ts";
 import { goalSchema } from "../schemas/goals.ts";
 import { accountScope } from "./account-access.ts";
+import { loadRates } from "./exchange-rates.ts";
 import { goalScope } from "./goal-access.ts";
 import { readGoalPledges } from "./goal-pledges.ts";
 import { monthlyExpenses } from "./goal-reserve-targets.ts";
@@ -327,7 +328,30 @@ export async function getGoal(deps: ServiceDeps, id: string): Promise<GoalSummar
  * The Plan card's goals that hold their money, summed in the reporting currency. Reads only.
  */
 export async function getGoalsSummary(deps: ServiceDeps) {
-	return goalsSummary(await listGoals(deps), await getReportingCurrency(deps.db));
+	const currency = await getReportingCurrency(deps.db);
+	const date = today(deps.timeZone);
+	const goalList = await listGoals(deps, date);
+	const rates = await loadRates(
+		deps.db,
+		currency,
+		goalList.map((goal) => goal.currency),
+	);
+	const converted = goalList.map((goal) =>
+		rates.has(goal.currency) && goal.currency !== currency
+			? {
+					...goal,
+					currency,
+					saved: rates.convert(goal.saved, goal.currency, date),
+					targetAmount: rates.convert(goal.targetAmount, goal.currency, date),
+					monthlyNeeded:
+						goal.monthlyNeeded === null
+							? null
+							: rates.convert(goal.monthlyNeeded, goal.currency, date),
+				}
+			: goal,
+	);
+
+	return goalsSummary(converted, currency);
 }
 
 /** Sure's goals index figures. Currency limits apply to amounts, and pace counts every currency. */
@@ -340,12 +364,36 @@ export async function getGoalsOverview(deps: ServiceDeps) {
 			goalList.flatMap((goal) => goal.accounts.map((row) => [row.accountId, row] as const)),
 		).values(),
 	];
-	const included = linked.filter((account) => account.currency === currency);
-	const contributions = await goalContributionWindows(
-		deps.db,
-		included.map((row) => row.accountId),
-		date,
+	const rates = await loadRates(deps.db, currency, [
+		...linked.map((account) => account.currency),
+		...goalList.map((goal) => goal.currency),
+	]);
+	const included = linked.filter((account) => rates.has(account.currency));
+	const byCurrency = new Map<string, string[]>();
+
+	for (const account of included) {
+		byCurrency.set(account.currency, [
+			...(byCurrency.get(account.currency) ?? []),
+			account.accountId,
+		]);
+	}
+
+	const windows = await Promise.all(
+		[...byCurrency].map(async ([code, ids]) => {
+			const result = await goalContributionWindows(deps.db, ids, date);
+
+			return {
+				contributed: rates.convert(result.contributed, code, date),
+				priorContribution: rates.convert(result.priorContribution, code, date),
+			};
+		}),
 	);
+	const contributions = {
+		contributed: toMinorUnits(windows.reduce((total, row) => total + row.contributed, 0)),
+		priorContribution: toMinorUnits(
+			windows.reduce((total, row) => total + row.priorContribution, 0),
+		),
+	};
 	const active = goalList.filter((goal) => goal.state === "active");
 	const behind = active.filter((goal) => goal.status === "behind");
 	const onTrack = active.filter((goal) => goal.status === "on_track").length;
@@ -356,16 +404,20 @@ export async function getGoalsOverview(deps: ServiceDeps) {
 			currency,
 			...contributions,
 			contributionLeftOut: linked
-				.filter((account) => account.currency !== currency)
+				.filter((account) => !rates.has(account.currency))
 				.map(({ name }) => ({ name })),
 			monthlyNeeded: toMinorUnits(
 				behind.reduce(
-					(total, goal) => total + (goal.currency === currency ? (goal.monthlyNeeded ?? 0) : 0),
+					(total, goal) =>
+						total +
+						(rates.has(goal.currency)
+							? rates.convert(goal.monthlyNeeded ?? toMinorUnits(0), goal.currency, date)
+							: 0),
 					0,
 				),
 			),
 			monthlyLeftOut: behind
-				.filter((goal) => goal.currency !== currency)
+				.filter((goal) => !rates.has(goal.currency))
 				.map(({ name }) => ({ name })),
 			behind: behind.length,
 			onTrack,

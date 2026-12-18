@@ -841,6 +841,13 @@
       "when": 1796292626571,
       "tag": "0119_account_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "6",
+      "when": 1797596739751,
+      "tag": "0120_exchange_rates",
+      "breakpoints": true
     }
   ]
 }
