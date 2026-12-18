@@ -7,7 +7,6 @@ import type {
 	SecurityMatch,
 } from "./price-provider.ts";
 
-import { randomInt } from "node:crypto";
 import { z } from "zod";
 
 import type { Micros } from "@archant/data/micros";
@@ -29,16 +28,11 @@ const TIMEOUT_MS = 10_000;
 const QUOTES_COUNT = 25;
 
 /**
- * Sure's `USER_AGENTS`, rotated as Sure does: Yahoo blocks a client that
- * does not look like a browser.
+ * Yahoo's edge answers 429 to cookie-less requests carrying a full desktop
+ * browser User-Agent, while a bare `Mozilla/5.0` is accepted by both the
+ * chart and search endpoints.
  */
-const USER_AGENTS = [
-	"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
-	"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
-	"Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_4) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
-	"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0",
-	"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:148.0) Gecko/20100101 Firefox/148.0",
-] as const;
+const USER_AGENT = "Mozilla/5.0";
 
 /**
  * Sure's `EXCHANGE_CONFIG`: the suffix Yahoo puts after a venue's tickers,
@@ -246,14 +240,14 @@ function nameOf(quote: z.output<typeof quoteSchema>): string {
 export function createYahooProvider(config: PriceProviderConfig): PriceProvider {
 	const base = withoutTrailingSlashes(config.apiUrl);
 
-	/** One GET with Sure's headers; a request that never answers is a provider error. */
+	/** One GET with the provider's headers; a request that never answers is a provider error. */
 	async function get(path: string, query: Record<string, string>) {
 		let response: Response;
 
 		try {
 			response = await fetch(`${base}${path}?${new URLSearchParams(query).toString()}`, {
 				headers: {
-					"user-agent": USER_AGENTS[randomInt(USER_AGENTS.length)]!,
+					"user-agent": USER_AGENT,
 					accept: "application/json",
 					"accept-language": "en-US,en;q=0.9",
 					"cache-control": "no-cache",

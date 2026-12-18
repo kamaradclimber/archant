@@ -10,7 +10,7 @@ import { micOf, priceDate, yahooSymbol } from "./yahoo.ts";
 // A trailing slash on the URL must not double the one of each path.
 const yahoo = createPriceProvider("yahoo", { apiUrl: `${TEST_YAHOO_URL}/` });
 
-const USER_AGENTS = /^Mozilla\/5\.0 \(.+\) (?:AppleWebKit|Gecko)\//u;
+const USER_AGENT = "Mozilla/5.0";
 
 const request = { ticker: "MC", mic: "XPAR", from: "2026-09-07", to: "2026-09-21" } as const;
 
@@ -53,7 +53,7 @@ const oneBar = (close: number, fields: Record<string, number | string | null> = 
 	});
 
 describe("searchSecurities", () => {
-	it("asks Yahoo's search for the query upper-cased, with Sure's headers", async () => {
+	it("asks Yahoo's search for the query upper-cased, with the minimal User-Agent", async () => {
 		const requests = mockYahoo();
 
 		await yahoo.searchSecurities("  mc ");
@@ -61,7 +61,7 @@ describe("searchSecurities", () => {
 		expect(requests.map(({ path, params }) => ({ path, params }))).toEqual([
 			{ path: "/v1/finance/search", params: { q: "MC", quotesCount: "25" } },
 		]);
-		expect(requests[0]?.userAgent).toMatch(USER_AGENTS);
+		expect(requests[0]?.userAgent).toBe(USER_AGENT);
 	});
 
 	it("maps each quote to a listing, its venue from Yahoo's code or the symbol's suffix", async () => {
@@ -155,7 +155,7 @@ describe("dailyPrices", () => {
 				},
 			},
 		]);
-		expect(requests[0]?.userAgent).toMatch(USER_AGENTS);
+		expect(requests[0]?.userAgent).toBe(USER_AGENT);
 	});
 
 	it("reads every close into millionths, skipping a missing one, the last bar of a day winning", async () => {

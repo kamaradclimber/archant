@@ -77,7 +77,7 @@ Once on, the server calls Yahoo Finance at `YAHOO_FINANCE_URL`, `https://query1.
 | `GET /v8/finance/chart/{symbol}` | The day's first visit, or the button | A held security's ticker with its venue's suffix, and the days to read |
 | `GET /v1/finance/search`         | A search for a security              | The text typed                                                         |
 
-Each request carries a browser's `User-Agent`, as Sure's, and no cookie or key: Yahoo needs none for these two endpoints. A security priced by hand, such as a fonds euros, has no ticker and is never sent. The browser never calls Yahoo: the Content-Security-Policy above does not name it. The log of a run holds the security's id, counts, durations and error codes, never a ticker, a name, an ISIN or a price.
+Each request carries the minimal `User-Agent` `Mozilla/5.0` and no cookie or key: Yahoo needs none for these two endpoints, and answers 429 to its edge when a cookie-less request claims to be a full desktop browser. A security priced by hand, such as a fonds euros, has no ticker and is never sent. The browser never calls Yahoo: the Content-Security-Policy above does not name it. The log of a run holds the security's id, counts, durations and error codes, never a ticker, a name, an ISIN or a price.
 
 `YAHOO_FINANCE_URL` must be HTTPS, with the same loopback exception as `ENABLE_BANKING_API_URL`; only tests point it elsewhere.
 
